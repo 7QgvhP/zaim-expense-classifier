@@ -1,0 +1,24 @@
+# 秘密情報（絶対にコミットしない）
+.env
+.env.*
+!.env.example
+
+# 取得データ・DB・ログイン状態・ログ（個人の家計データを含む）
+data/
+logs/
+*.db
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 生成物
+output/
+
+# エディタ・OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
