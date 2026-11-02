@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlparse
 
-from playwright.sync_api import Browser, BrowserContext, Page, Playwright
+from playwright.sync_api import Browser, BrowserContext, Download, Page, Playwright
 
 from zaim_tool.config import PHASE0_DIR, SESSION_DIR, Settings
 
@@ -42,6 +42,23 @@ def new_context(browser: Browser, use_saved_state: bool = True) -> BrowserContex
     if use_saved_state and STATE_PATH.exists():
         return browser.new_context(locale="ja-JP", storage_state=str(STATE_PATH), accept_downloads=True)
     return browser.new_context(locale="ja-JP", accept_downloads=True)
+
+
+def collect_downloads(context: BrowserContext) -> list[Download]:
+    """作業領域の全タブのダウンロードを、受け取った順に集めるリストを返す。
+
+    ダウンロードの知らせは作業領域ではなく各タブに届くため、
+    これから開くタブにも、受け取りの処理を付ける。
+    """
+    downloads: list[Download] = []
+
+    def watch(page: Page) -> None:
+        page.on("download", lambda d: downloads.append(d))
+
+    for page in context.pages:
+        watch(page)
+    context.on("page", watch)
+    return downloads
 
 
 def save_state(context: BrowserContext) -> Path:

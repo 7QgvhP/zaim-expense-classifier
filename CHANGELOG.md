@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [1.1.1] - 2026-11-02
+
+### 修正
+- `tools/check_csv.py` が起動直後に `AttributeError` で止まる不具合を修正。ダウンロードの知らせは作業領域（BrowserContext）ではなく各タブ（Page）に届くのに、作業領域で受け取ろうとしていた。受け取りの処理を `zaim_tool/browser.py` の `collect_downloads` にまとめ、後から開いたタブのダウンロードも受け取れるようにした。
+
 ## [1.1.0] - 2026-11-02
 
 ### 変更

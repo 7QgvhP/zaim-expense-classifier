@@ -87,8 +87,7 @@ def main() -> int:
         browser = zb.launch(p)
         try:
             context: BrowserContext = zb.new_context(browser)
-            downloads: list[Download] = []
-            context.on("download", downloads.append)
+            downloads = zb.collect_downloads(context)
             page = context.new_page()
             try:
                 zb.ensure_login(page, settings, manual=args.manual_login)
