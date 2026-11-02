@@ -150,13 +150,50 @@ class StructureTest(unittest.TestCase):
             '<script type="application/json">{"a": 1}</script>'
         )
         found = extract_embedded_json(html)
-        self.assertEqual([w for w, _ in found], ["script(application/json) #0", "属性 data-react-props", "属性 data-props"])
+        self.assertEqual([w for w, _ in found], ["script #0（application/json）", "属性 data-react-props", "属性 data-props"])
         self.assertEqual(found[1][1], {"items": [{"id": 1}]})
+
+    def test_スクリプトの中のJSONを取り出す(self):
+        from zaim_tool.structure import extract_embedded_json, summarize_scripts
+
+        html = (
+            '<script src="/x.js"></script>'
+            '<script>var genres = [{"id": 10101, "name": "食料品"}]; '
+            'window.gon = {"user": {"id": 1}}; x = JSON.parse(\'{"a": [1, 2]}\');</script>'
+        )
+        found = extract_embedded_json(html)
+        self.assertEqual([w for w, _ in found], ["script #1 の genres", "script #1 の window.gon", "script #1 の JSON.parse"])
+        self.assertEqual(found[0][1][0]["id"], 10101)
+        self.assertEqual(found[2][1], {"a": [1, 2]})
+        self.assertIn("1 個", summarize_scripts(html))
+
+    def test_クエリの値は型だけにする(self):
+        from zaim_tool.structure import describe_url
+
+        self.assertEqual(
+            describe_url("https://zaim.net/money/details?month=202610&q=%E3%81%8A"),
+            "https://zaim.net/money/details?month=str(数字6桁)&q=str",
+        )
 
     def test_URLの日本語と数字を伏せる(self):
         self.assertEqual(mask_url("/places/セブン/123"), "/places/＊/000")
         self.assertEqual(mask_url("/places/%E3%82%BB/1"), "/places/＊/0")
         self.assertIn('data-url="/money/00000/edit"', mask_html('<i data-url="/money/12345/edit"></i>'))
+
+    def test_ヘッダーは名前だけにする(self):
+        from tools.explore_network import describe_headers
+
+        text = describe_headers({
+            "x-csrf-token": "SECRET1",
+            "cookie": "session=SECRET2",
+            "x-requested-with": "XMLHttpRequest",
+            "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+            ":authority": "zaim.net",
+        })
+        self.assertEqual(
+            text,
+            "content-type=application/x-www-form-urlencoded, cookie, x-csrf-token, x-requested-with=XMLHttpRequest",
+        )
 
     def test_対象の通信先(self):
         from tools.explore_network import is_target_host

@@ -12,6 +12,8 @@ from html import unescape
 from typing import Any
 from urllib.parse import parse_qsl
 
+from zaim_tool.html_mask import mask_url
+
 # 配列のうち、項目名を集めるために見る要素の数
 SAMPLE_ITEMS = 20
 # 値を残してよい項目（個人データではなく、送信の方法を表すもの）
@@ -116,30 +118,75 @@ def describe_body(body: str | None, content_type: str = "") -> list[str]:
     return [f"（{content_type or '不明な種類'}、{len(body)} 文字。形は解析しない）"]
 
 
+def describe_url(url: str) -> str:
+    """URL を、パスは伏せ字に、クエリの値は型と形（例: str(数字6桁)）にして返す。"""
+    path, _, query = url.partition("?")
+    if not query:
+        return mask_url(path)
+    parts = [f"{mask_key(k)}={type_hint(v)}" for k, v in parse_qsl(query, keep_blank_values=True)]
+    return mask_url(path) + "?" + "&".join(parts)
+
+
 # HTML に埋め込まれた JSON（React の初期データなど）を探すための正規表現
-_SCRIPT_JSON_RE = re.compile(
-    r"<script[^>]*type=[\"']application/(?:json|ld\+json)[\"'][^>]*>(.*?)</script>", re.S | re.I
-)
-_PROPS_ATTR_RE = re.compile(r"\s(data-[\w-]*props[\w-]*)=([\"'])(.*?)\2", re.I | re.S)
-_GLOBAL_JSON_RE = re.compile(r"window\.(\w+)\s*=\s*(\{.*?\});\s*(?:\n|</script>)", re.S)
+_SCRIPT_RE = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.S | re.I)
+_DATA_ATTR_RE = re.compile(r"\s(data-[\w-]+)=([\"'])(.*?)\2", re.I | re.S)
+# スクリプトの中の「名前 = {」「名前: [」など（JSON の始まり）
+_ASSIGN_RE = re.compile(r"([A-Za-z_$][\w$.]*)\s*[=:(]\s*(?=[\[{])")
+# スクリプトの中の JSON.parse('...')
+_JSON_PARSE_RE = re.compile(r"JSON\.parse\(\s*(['\"])(.*?)(?<!\\)\1\s*\)", re.S)
+
+
+def _scan_script(body: str, index: int, found: list[tuple[str, Any]]) -> None:
+    """スクリプトの中から、JSON として読める値を取り出す（入れ子の重複は除く）。"""
+    decoder = json.JSONDecoder()
+    end = 0
+    for m in _ASSIGN_RE.finditer(body):
+        if m.start() < end:
+            continue  # すでに取り出した値の内側
+        try:
+            value, end = decoder.raw_decode(body, m.end())
+        except ValueError:
+            continue
+        if isinstance(value, (dict, list)) and value:
+            found.append((f"script #{index} の {mask_key(m.group(1))}", value))
+    for m in _JSON_PARSE_RE.finditer(body):
+        try:
+            text = json.loads('"' + m.group(2).replace('"', '\\"').replace("\\'", "'") + '"')
+            found.append((f"script #{index} の JSON.parse", json.loads(text)))
+        except ValueError:
+            continue
 
 
 def extract_embedded_json(html: str) -> list[tuple[str, Any]]:
     """HTML に埋め込まれた JSON を取り出す。戻り値は (どこにあったか, 値) のリスト。"""
     found: list[tuple[str, Any]] = []
-    for i, m in enumerate(_SCRIPT_JSON_RE.finditer(html)):
-        try:
-            found.append((f"script(application/json) #{i}", json.loads(m.group(1))))
-        except ValueError:
+    for i, m in enumerate(_SCRIPT_RE.finditer(html)):
+        if re.search(r"\ssrc=", m.group("attrs"), re.I):
+            continue  # 外部のスクリプトは中身がない
+        body = m.group("body")
+        if re.search(r"application/(?:json|ld\+json)", m.group("attrs"), re.I):
+            try:
+                found.append((f"script #{i}（application/json）", json.loads(body)))
+            except ValueError:
+                pass
             continue
-    for m in _PROPS_ATTR_RE.finditer(html):
-        try:
-            found.append((f"属性 {m.group(1)}", json.loads(unescape(m.group(3)))))
-        except ValueError:
+        _scan_script(body, i, found)
+    for m in _DATA_ATTR_RE.finditer(html):
+        value = unescape(m.group(3)).strip()
+        if value[:1] not in ("{", "["):
             continue
-    for m in _GLOBAL_JSON_RE.finditer(html):
         try:
-            found.append((f"window.{m.group(1)}", json.loads(m.group(2))))
+            found.append((f"属性 {m.group(1)}", json.loads(value)))
         except ValueError:
             continue
     return found
+
+
+def summarize_scripts(html: str) -> str:
+    """インラインのスクリプトの数と大きさを返す（埋め込みデータが見つからないときの手がかり）。"""
+    sizes = [
+        len(m.group("body"))
+        for m in _SCRIPT_RE.finditer(html)
+        if not re.search(r"\ssrc=", m.group("attrs"), re.I) and m.group("body").strip()
+    ]
+    return f"インラインのスクリプト {len(sizes)} 個（大きい順: {sorted(sizes, reverse=True)[:5]} 文字）"
