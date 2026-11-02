@@ -13,16 +13,23 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import zipfile
+from pathlib import Path
+from urllib.parse import urlparse
 
-from playwright.sync_api import BrowserContext, Download, Page, sync_playwright
+from playwright.sync_api import BrowserContext, Download, Page, Response, sync_playwright
 
 from zaim_tool import browser as zb
 from zaim_tool.config import PHASE0_DIR, ConfigError, load_settings
 from zaim_tool.csv_inspect import inspect_csv, read_csv_text
+from zaim_tool.html_mask import mask_html, mask_url
 
 # ダウンロードの入口を探す画面
 START_PAGES = (zb.MONEY_URL, zb.HOME_URL)
 DOWNLOAD_TEXT = re.compile("ダウンロード|CSV|書き出")
+# ファイルとみなす応答の種類
+FILE_CONTENT_TYPES = ("csv", "octet-stream", "zip", "excel", "spreadsheet")
+STRUCTURE_DIR = PHASE0_DIR / "structure"
 
 
 def _try_auto(page: Page, downloads: list[Download]) -> None:
@@ -53,6 +60,115 @@ def _try_auto(page: Page, downloads: list[Download]) -> None:
             page.wait_for_timeout(10000)
         if downloads:
             return
+
+
+def _is_file_response(resp: Response) -> bool:
+    """CSV・ZIP などのファイルらしい応答かどうか。"""
+    ct = resp.headers.get("content-type", "").lower()
+    cd = resp.headers.get("content-disposition", "").lower()
+    path = urlparse(resp.url).path.lower()
+    return (
+        any(t in ct for t in FILE_CONTENT_TYPES)
+        or "attachment" in cd
+        or path.endswith((".csv", ".zip"))
+    )
+
+
+class _Recorder:
+    """ログイン後の通信を記録し、ファイルらしい応答を取っておく。
+
+    記録には、数字とクエリの値を伏せた URL だけを残す（共有できるように）。
+    """
+
+    def __init__(self, context: BrowserContext):
+        self.events: list[str] = []
+        self.files: list[Response] = []
+        context.on("response", self._on_response)
+        context.on("page", lambda pg: self.events.append("新しいタブが開いた"))
+
+    def _on_response(self, resp: Response) -> None:
+        file_like = _is_file_response(resp)
+        rtype = resp.request.resource_type
+        if file_like:
+            self.files.append(resp)
+        if file_like or rtype in ("document", "xhr", "fetch"):
+            ct = resp.headers.get("content-type", "").split(";")[0]
+            cd = "attachment" if "attachment" in resp.headers.get("content-disposition", "") else ""
+            self.events.append(
+                f"{resp.request.method} {resp.status} {rtype} {mask_url(resp.url)} {ct} {cd}".rstrip()
+            )
+
+
+def _wait_for_file(page: Page, downloads: list[Download], recorder: _Recorder) -> None:
+    """Enter の後も、最大15秒はファイルが届くのを待つ。"""
+    for _ in range(15):
+        if downloads or recorder.files:
+            return
+        page.wait_for_timeout(1000)
+
+
+def _save_download(downloads: list[Download]) -> Path | None:
+    """ダウンロードとして届いたファイルを保存する。"""
+    for download in reversed(downloads):
+        failure = download.failure()
+        if failure:
+            print(f"ダウンロードが失敗していました: {failure}")
+            continue
+        path = PHASE0_DIR / (download.suggested_filename or "zaim.csv")
+        download.save_as(path)
+        print(f"ダウンロードとして受け取りました（画面: {mask_url(download.page.url)}）")
+        return path
+    return None
+
+
+def _save_response(recorder: _Recorder) -> Path | None:
+    """ダウンロード扱いにならなかったファイルらしい応答を、中身から直接保存する。"""
+    for resp in reversed(recorder.files):
+        try:
+            body = resp.body()
+        except Exception:
+            continue  # ダウンロードとして処理された応答は、中身を読めない
+        if not body:
+            continue
+        name = Path(urlparse(resp.url).path).name or "zaim_response"
+        path = PHASE0_DIR / name
+        path.write_bytes(body)
+        print(f"ダウンロード扱いではない応答から、ファイルを保存しました（{mask_url(resp.url)}）")
+        return path
+    return None
+
+
+def _extract_csv(path: Path) -> Path:
+    """ZIP なら、中の最初の CSV を取り出す。ZIP でなければ、そのまま返す。"""
+    if not zipfile.is_zipfile(path):
+        return path
+    with zipfile.ZipFile(path) as zf:
+        names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+        print(f"ZIP でした。中のファイル: {', '.join(zf.namelist())}")
+        if not names:
+            return path
+        out = PHASE0_DIR / Path(names[0]).name
+        out.write_bytes(zf.read(names[0]))
+        return out
+
+
+def _report_failure(context: BrowserContext, recorder: _Recorder) -> None:
+    """ファイルを受け取れなかったときに、原因調べの材料を保存して表示する。"""
+    print("ファイルを受け取れませんでした。原因を調べるための記録を保存します。")
+    log_path = PHASE0_DIR / "csv_network_log.txt"
+    log_path.write_text("\n".join(recorder.events) + "\n", encoding="utf-8")
+    STRUCTURE_DIR.mkdir(parents=True, exist_ok=True)
+    for i, pg in enumerate(context.pages):
+        out = STRUCTURE_DIR / f"csv_page_{i}.masked.html"
+        out.write_text(mask_html(pg.content()), encoding="utf-8")
+        print(f"  タブ{i}: {mask_url(pg.url)} → {out.name}")
+    print()
+    print("ボタンを押した後の通信（最後の30件。URL の数字とクエリの値は伏せてあります）:")
+    for line in recorder.events[-30:]:
+        print(f"  {line}")
+    print()
+    print(f"共有してほしいもの: 上の表示、{log_path.name}、{STRUCTURE_DIR.name}/csv_page_*.masked.html")
+    print("あわせて、ボタンを押した後に画面に何が表示されたか（メッセージなど）を教えてください。")
 
 
 def _print_result(path, text_encoding: str, info: dict) -> None:
@@ -95,23 +211,25 @@ def main() -> int:
                 print(e)
                 return 1
 
+            # ログイン後の通信を記録する（ダウンロードが届かなかったときの原因調べ用）
+            recorder = _Recorder(context)
+
             if not args.manual:
                 _try_auto(page, downloads)
                 print(f"自動でのダウンロード: {'成功' if downloads else '見つかりませんでした'}")
-            if not downloads:
+            if not downloads and not recorder.files:
                 print("開いたブラウザで、CSV のダウンロードを操作してください（期間はできるだけ長く）。")
-                input("ダウンロードが終わったら Enter: ")
-            if not downloads:
-                print("ダウンロードを受け取れませんでした。")
-                return 1
+                input("ダウンロードが終わったら（画面に変化がなくなったら）Enter: ")
+                _wait_for_file(page, downloads, recorder)
 
-            download = downloads[-1]
-            print(f"ダウンロードした画面: {download.page.url}")
-            path = PHASE0_DIR / (download.suggested_filename or "zaim.csv")
-            download.save_as(path)
+            path = _save_download(downloads) or _save_response(recorder)
+            if path is None:
+                _report_failure(context, recorder)
+                return 1
         finally:
             browser.close()
 
+    path = _extract_csv(path)
     try:
         text, enc = read_csv_text(path)
     except ValueError as e:
