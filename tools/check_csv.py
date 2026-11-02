@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -21,7 +20,7 @@ from playwright.sync_api import BrowserContext, Download, Page, Response, sync_p
 
 from zaim_tool import browser as zb
 from zaim_tool.config import PHASE0_DIR, ConfigError, load_settings
-from zaim_tool.csv_inspect import inspect_csv, read_csv_text
+from zaim_tool.csv_inspect import inspect_csv, pick_csv, read_csv_text
 from zaim_tool.html_mask import mask_html, mask_url
 
 # ダウンロードの入口を探す画面
@@ -30,6 +29,7 @@ DOWNLOAD_TEXT = re.compile("ダウンロード|CSV|書き出")
 # ファイルとみなす応答の種類
 FILE_CONTENT_TYPES = ("csv", "octet-stream", "zip", "excel", "spreadsheet")
 STRUCTURE_DIR = PHASE0_DIR / "structure"
+REJECTED_DIR = PHASE0_DIR / "rejected"
 
 
 def _try_auto(page: Page, downloads: list[Download]) -> None:
@@ -42,18 +42,18 @@ def _try_auto(page: Page, downloads: list[Download]) -> None:
         n = candidates.count()
         if n == 0:
             continue
-        print(f"{url} に、ダウンロードの入口らしきものが {n} 件ありました:")
+        print(f"{mask_url(url)} に、ダウンロードの入口らしきものが {n} 件ありました:")
         for i in range(min(n, 5)):
             el = candidates.nth(i)
             label = (el.inner_text() or el.get_attribute("value") or "").strip()[:40]
-            print(f"  - 「{label}」 href={el.get_attribute('href')}")
+            print(f"  - 「{label}」 href={mask_url(el.get_attribute('href') or '')}")
         candidates.first.click()
         page.wait_for_timeout(5000)
         if downloads:
             return
         # 条件を選ぶ画面に移った場合は、その画面のダウンロードボタンを押す
         page.wait_for_load_state("networkidle")
-        print(f"移動先: {page.url}")
+        print(f"移動先: {mask_url(page.url)}")
         submit = page.locator("button, input[type='submit'], a").filter(has_text=DOWNLOAD_TEXT)
         if submit.count() > 0:
             submit.first.click()
@@ -62,8 +62,14 @@ def _try_auto(page: Page, downloads: list[Download]) -> None:
             return
 
 
+# 中身を確かめる必要のない種類の応答（スクリプト・画像など）
+SKIP_RESOURCE_TYPES = ("script", "stylesheet", "image", "font", "media")
+
+
 def _is_file_response(resp: Response) -> bool:
-    """CSV・ZIP などのファイルらしい応答かどうか。"""
+    """CSV・ZIP などのファイルかもしれない応答かどうか（本物かは、後で中身で確かめる）。"""
+    if resp.request.resource_type in SKIP_RESOURCE_TYPES:
+        return False
     ct = resp.headers.get("content-type", "").lower()
     cd = resp.headers.get("content-disposition", "").lower()
     path = urlparse(resp.url).path.lower()
@@ -75,7 +81,7 @@ def _is_file_response(resp: Response) -> bool:
 
 
 class _Recorder:
-    """ログイン後の通信を記録し、ファイルらしい応答を取っておく。
+    """ログイン後の通信を記録し、ファイルかもしれない応答を取っておく。
 
     記録には、数字とクエリの値を伏せた URL だけを残す（共有できるように）。
     """
@@ -99,62 +105,79 @@ class _Recorder:
             )
 
 
-def _wait_for_file(page: Page, downloads: list[Download], recorder: _Recorder) -> None:
-    """Enter の後も、最大15秒はファイルが届くのを待つ。"""
-    for _ in range(15):
-        if downloads or recorder.files:
-            return
-        page.wait_for_timeout(1000)
+class _Finder:
+    """届いたダウンロードと応答の中から、家計簿の CSV を探す。
 
+    CSV ではなかったものは data/phase0/rejected/ に取っておき、
+    画面には URL（伏せ字）と大きさだけを出す（中身は出さない）。
+    """
 
-def _save_download(downloads: list[Download]) -> Path | None:
-    """ダウンロードとして届いたファイルを保存する。"""
-    for download in reversed(downloads):
-        failure = download.failure()
-        if failure:
-            print(f"ダウンロードが失敗していました: {failure}")
-            continue
-        path = PHASE0_DIR / (download.suggested_filename or "zaim.csv")
-        download.save_as(path)
-        print(f"ダウンロードとして受け取りました（画面: {mask_url(download.page.url)}）")
-        return path
-    return None
+    def __init__(self, downloads: list[Download], recorder: _Recorder):
+        self.downloads = downloads
+        self.recorder = recorder
+        self.checked: set[int] = set()  # 調べ終えたもの（同じものを何度も調べない）
+        self.rejected = 0
 
+    def _candidates(self):
+        """(識別子, 名前, URL, 中身を読む関数) を、新しい順に返す。"""
+        for d in reversed(self.downloads):
+            yield id(d), d.suggested_filename or "download", d.url, lambda d=d: _read_download(d)
+        for r in reversed(self.recorder.files):
+            name = Path(urlparse(r.url).path).name or "response"
+            yield id(r), name, r.url, r.body
 
-def _save_response(recorder: _Recorder) -> Path | None:
-    """ダウンロード扱いにならなかったファイルらしい応答を、中身から直接保存する。"""
-    for resp in reversed(recorder.files):
-        try:
-            body = resp.body()
-        except Exception:
-            continue  # ダウンロードとして処理された応答は、中身を読めない
-        if not body:
-            continue
-        name = Path(urlparse(resp.url).path).name or "zaim_response"
-        path = PHASE0_DIR / name
-        path.write_bytes(body)
-        print(f"ダウンロード扱いではない応答から、ファイルを保存しました（{mask_url(resp.url)}）")
-        return path
-    return None
-
-
-def _extract_csv(path: Path) -> Path:
-    """ZIP なら、中の最初の CSV を取り出す。ZIP でなければ、そのまま返す。"""
-    if not zipfile.is_zipfile(path):
-        return path
-    with zipfile.ZipFile(path) as zf:
-        names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
-        print(f"ZIP でした。中のファイル: {', '.join(zf.namelist())}")
-        if not names:
+    def find(self) -> Path | None:
+        """まだ調べていないものを調べ、CSV が見つかれば保存してその場所を返す。"""
+        for key, name, url, read in self._candidates():
+            if key in self.checked:
+                continue
+            self.checked.add(key)
+            try:
+                raw = read()
+            except Exception:
+                continue  # ダウンロードとして処理された応答などは、中身を読めない
+            if not raw:
+                continue
+            picked = pick_csv(raw)
+            if picked is None:
+                self._reject(name, url, raw)
+                continue
+            inner_name, csv_bytes = picked
+            path = PHASE0_DIR / (inner_name or (name if name.lower().endswith(".csv") else "zaim.csv"))
+            path.write_bytes(csv_bytes)
+            print(f"CSV を受け取りました（{mask_url(url)}{' の ZIP の中の ' + inner_name if inner_name else ''}）")
             return path
-        out = PHASE0_DIR / Path(names[0]).name
-        out.write_bytes(zf.read(names[0]))
-        return out
+        return None
+
+    def _reject(self, name: str, url: str, raw: bytes) -> None:
+        self.rejected += 1
+        REJECTED_DIR.mkdir(parents=True, exist_ok=True)
+        (REJECTED_DIR / f"{self.rejected:02d}_{name}"[:120]).write_bytes(raw)
+        print(f"  CSV ではないので除外: {mask_url(url)}（{len(raw)} バイト）")
+
+
+def _read_download(download: Download) -> bytes | None:
+    """ダウンロードの中身を読む。失敗していれば理由を表示する。"""
+    failure = download.failure()
+    if failure:
+        print(f"  ダウンロードが失敗していました: {failure}")
+        return None
+    return Path(download.path()).read_bytes()
+
+
+def _wait_for_csv(page: Page, finder: _Finder, seconds: int = 15) -> Path | None:
+    """CSV が見つかるまで、最大 seconds 秒待つ。"""
+    for _ in range(seconds):
+        path = finder.find()
+        if path:
+            return path
+        page.wait_for_timeout(1000)
+    return finder.find()
 
 
 def _report_failure(context: BrowserContext, recorder: _Recorder) -> None:
-    """ファイルを受け取れなかったときに、原因調べの材料を保存して表示する。"""
-    print("ファイルを受け取れませんでした。原因を調べるための記録を保存します。")
+    """CSV を受け取れなかったときに、原因調べの材料を保存して表示する。"""
+    print("CSV を受け取れませんでした。原因を調べるための記録を保存します。")
     log_path = PHASE0_DIR / "csv_network_log.txt"
     log_path.write_text("\n".join(recorder.events) + "\n", encoding="utf-8")
     STRUCTURE_DIR.mkdir(parents=True, exist_ok=True)
@@ -163,7 +186,7 @@ def _report_failure(context: BrowserContext, recorder: _Recorder) -> None:
         out.write_text(mask_html(pg.content()), encoding="utf-8")
         print(f"  タブ{i}: {mask_url(pg.url)} → {out.name}")
     print()
-    print("ボタンを押した後の通信（最後の30件。URL の数字とクエリの値は伏せてあります）:")
+    print("ログイン後の通信（最後の30件。URL の数字とクエリの値は伏せてあります）:")
     for line in recorder.events[-30:]:
         print(f"  {line}")
     print()
@@ -214,27 +237,23 @@ def main() -> int:
             # ログイン後の通信を記録する（ダウンロードが届かなかったときの原因調べ用）
             recorder = _Recorder(context)
 
+            finder = _Finder(downloads, recorder)
+            path = None
             if not args.manual:
                 _try_auto(page, downloads)
-                print(f"自動でのダウンロード: {'成功' if downloads else '見つかりませんでした'}")
-            if not downloads and not recorder.files:
+                path = _wait_for_csv(page, finder, seconds=5)
+                print(f"自動でのダウンロード: {'成功' if path else 'CSV を受け取れませんでした'}")
+            if path is None:
                 print("開いたブラウザで、CSV のダウンロードを操作してください（期間はできるだけ長く）。")
                 input("ダウンロードが終わったら（画面に変化がなくなったら）Enter: ")
-                _wait_for_file(page, downloads, recorder)
-
-            path = _save_download(downloads) or _save_response(recorder)
+                path = _wait_for_csv(page, finder)
             if path is None:
                 _report_failure(context, recorder)
                 return 1
         finally:
             browser.close()
 
-    path = _extract_csv(path)
-    try:
-        text, enc = read_csv_text(path)
-    except ValueError as e:
-        print(e)
-        return 1
+    text, enc = read_csv_text(path)
     _print_result(path, enc, inspect_csv(text))
     return 0
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
+import zipfile
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -25,15 +26,55 @@ COLUMN_CANDIDATES = {
 ENCODINGS = ("utf-8-sig", "cp932")
 
 
-def read_csv_text(path: Path) -> tuple[str, str]:
-    """CSV を文字列として読み込み、(本文, 文字コード) を返す。"""
-    raw = path.read_bytes()
+def decode_bytes(raw: bytes) -> tuple[str, str]:
+    """バイト列を文字列にし、(本文, 文字コード) を返す。"""
     for enc in ENCODINGS:
         try:
             return raw.decode(enc), enc
         except UnicodeDecodeError:
             continue
     raise ValueError(f"文字コードを判定できませんでした（試したもの: {', '.join(ENCODINGS)}）")
+
+
+def read_csv_text(path: Path) -> tuple[str, str]:
+    """CSV を文字列として読み込み、(本文, 文字コード) を返す。"""
+    return decode_bytes(path.read_bytes())
+
+
+def looks_like_zaim_csv(raw: bytes) -> bool:
+    """中身が、家計簿の CSV らしいか（1行目に日付の列があるか）を調べる。
+
+    ファイルらしい応答の中には、広告や計測用のスクリプトなども混じるため、
+    URL や種類ではなく、中身で見分ける。
+    """
+    try:
+        text, _ = decode_bytes(raw)
+    except ValueError:
+        return False
+    lines = text.splitlines()
+    if not lines:
+        return False
+    header = next(csv.reader([lines[0]]), [])
+    return len(header) >= 3 and find_columns(header)["date"] is not None
+
+
+def pick_csv(raw: bytes) -> tuple[str, bytes] | None:
+    """家計簿の CSV を取り出す。ZIP なら中を探す。見つからなければ None。
+
+    戻り値は (ZIP の中のファイル名。ZIP でなければ空文字, CSV のバイト列)。
+    """
+    if raw[:2] == b"PK":
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                for name in zf.namelist():
+                    if name.lower().endswith(".csv"):
+                        member = zf.read(name)
+                        if looks_like_zaim_csv(member):
+                            return Path(name).name, member
+        except zipfile.BadZipFile:
+            return None
+        return None
+    return ("", raw) if looks_like_zaim_csv(raw) else None
 
 
 def find_columns(header: list[str]) -> dict[str, str | None]:

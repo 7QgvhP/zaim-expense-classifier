@@ -1,10 +1,12 @@
 """フェーズ0の補助関数のテスト（標準の unittest で実行する）。"""
 
+import io
 import tempfile
+import zipfile
 import unittest
 from pathlib import Path
 
-from zaim_tool.csv_inspect import find_columns, inspect_csv, read_csv_text
+from zaim_tool.csv_inspect import find_columns, inspect_csv, pick_csv, read_csv_text
 from zaim_tool.html_mask import mask_html, mask_url
 
 SAMPLE_CSV = (
@@ -42,6 +44,32 @@ class CsvInspectTest(unittest.TestCase):
             text, enc = read_csv_text(path)
             self.assertEqual(enc, "cp932")
             self.assertEqual(inspect_csv(text)["total"], 3)
+
+
+class PickCsvTest(unittest.TestCase):
+    def test_家計簿のCSVだけを受け取る(self):
+        self.assertEqual(pick_csv(SAMPLE_CSV.encode("cp932")), ("", SAMPLE_CSV.encode("cp932")))
+
+    def test_スクリプトや画面は除外する(self):
+        junk = b'window.cfg={rc_enable:"y", bg_snapshot_delay_ms:"500", a:1, b:2}'
+        self.assertIsNone(pick_csv(junk))
+        self.assertIsNone(pick_csv("<html><body>日付,a,b</body></html>".encode()))
+        self.assertIsNone(pick_csv(b"\x89PNG\r\n\x1a\n\x00\x00"))
+        self.assertIsNone(pick_csv(b""))
+
+    def test_ZIPの中のCSVを取り出す(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("readme.txt", "x")
+            zf.writestr("zaim_2026.csv", SAMPLE_CSV.encode("cp932"))
+        self.assertEqual(pick_csv(buf.getvalue()), ("zaim_2026.csv", SAMPLE_CSV.encode("cp932")))
+
+    def test_CSVの無いZIPや壊れたZIPは除外する(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("readme.txt", "x")
+        self.assertIsNone(pick_csv(buf.getvalue()))
+        self.assertIsNone(pick_csv(b"PK\x03\x04broken"))
 
 
 class HtmlMaskTest(unittest.TestCase):
