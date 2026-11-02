@@ -205,5 +205,56 @@ class StructureTest(unittest.TestCase):
         self.assertFalse(is_target_host("https://evilzaim.net/x"))
 
 
+class ZaimWebTest(unittest.TestCase):
+    def test_スクリプトの値を名前で取り出す(self):
+        from zaim_tool.zaim_web import find_js_value
+
+        html = '<script>var NotReceipt = {"x": 1}; var Receipt = {"id": 5, "items": [{"genre_id": 7}]};</script>'
+        self.assertEqual(find_js_value(html, "Receipt"), {"id": 5, "items": [{"genre_id": 7}]})
+        self.assertIsNone(find_js_value(html, "Genres"))
+
+    def test_月の値(self):
+        from datetime import date
+
+        from zaim_tool.zaim_web import month_key, previous_month
+
+        self.assertEqual(month_key(date(2026, 3, 9)), "202603")
+        self.assertEqual(previous_month(date(2026, 1, 15)), date(2025, 12, 1))
+        self.assertEqual(previous_month(date(2026, 11, 3)), date(2026, 10, 1))
+
+    def test_試験に使える明細(self):
+        from zaim_tool.zaim_web import pick_candidates
+
+        items = [
+            {"id": 1, "mode": "payment", "child_ids": [], "parsed_date": "2026-10-01"},
+            {"id": 2, "mode": "payment", "child_ids": [], "parsed_date": "2026-10-05"},
+            {"id": 3, "mode": "income", "child_ids": [], "parsed_date": "2026-10-06"},
+            {"id": 4, "mode": "payment", "child_ids": [9], "parsed_date": "2026-10-07"},
+        ]
+        self.assertEqual([i["id"] for i in pick_candidates(items)], [2, 1])
+
+    def test_変更先のジャンルは同じカテゴリを優先する(self):
+        from zaim_tool.zaim_web import choose_other_genre
+
+        genres = [
+            {"id": 1, "category_id": 10},
+            {"id": 2, "category_id": 20},
+            {"id": 3, "category_id": 20},
+        ]
+        self.assertEqual(choose_other_genre(genres, 2)["id"], 3)
+        self.assertEqual(choose_other_genre(genres, 1)["id"], 2)  # 同じカテゴリに無ければ、ほかから
+        self.assertIsNone(choose_other_genre([{"id": 1, "category_id": 10}], 1))
+
+    def test_ジャンル以外の変化を見つける(self):
+        from zaim_tool.zaim_web import compare_receipts
+
+        before = {"id": 1, "date": "2026-10-01", "place": "A", "items": [{"id": 9, "genre_id": 1, "amount": 100}]}
+        same = {"id": 1, "date": "2026-10-01", "place": "A", "items": [{"id": 9, "genre_id": 2, "amount": 100}]}
+        broken = {"id": 1, "date": "2026-10-01", "place": "B", "items": [{"id": 9, "genre_id": 2, "amount": 0}]}
+        self.assertEqual(compare_receipts(before, same), [])
+        self.assertEqual(compare_receipts(before, broken), ["place", "items[0].amount"])
+        self.assertEqual(compare_receipts(before, {**same, "items": []}), ["items の件数"])
+
+
 if __name__ == "__main__":
     unittest.main()
