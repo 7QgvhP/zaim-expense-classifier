@@ -5,7 +5,7 @@ Zaim の入出金データを取得して分析用の HTML を作り、支出を
 
 ## 構成と技術
 - Python 3.12、仮想環境は `.venv`（venv＋`requirements.txt`）
-- `zaim_tool/`: 本体のパッケージ（`config.py` 設定、`browser.py` ログインとログイン状態の再利用、`csv_inspect.py` CSV の集計、`html_mask.py` 画面の HTML の伏せ字処理）
+- `zaim_tool/`: 本体のパッケージ（`config.py` 設定、`browser.py` ログインとログイン状態の再利用、`csv_inspect.py` CSV の集計、`html_mask.py` 画面の HTML の伏せ字処理、`structure.py` 通信の中身から項目名と型だけを取り出す処理）
 - Zaim とのやり取りは、すべてブラウザ操作（Playwright）で行う。Zaim API は 2026-12-07 に提供終了のため使わない。ログインは「くふうID」（id.kufu.jp）の画面で行われる
 - `tools/`: フェーズ0の検証スクリプト。`python -m tools.<名前>` で実行する
 - `tests/`: 標準の unittest によるテスト

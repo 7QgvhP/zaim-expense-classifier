@@ -137,17 +137,25 @@ def ensure_login(page: Page, settings: Settings, manual: bool = False) -> None:
     else:
         settings.require("zaim_email", "zaim_password")
         auto_login(page, settings.zaim_email, settings.zaim_password)
-        obstacles = detect_obstacles(page)
-        if obstacles or not is_logged_in(page):
+        if not is_logged_in(page):
+            # 画面の移動が遅れているだけのこともあるので、少し待つ
+            try:
+                page.wait_for_url(is_app_url, timeout=10000)
+            except Exception:
+                pass
+        if is_logged_in(page):
+            # ログイン後の画面には広告が載り、CAPTCHA 用の部品を読み込むことがあるため、
+            # ログインできたときは CAPTCHA などを調べない
+            print("自動ログイン: 成功")
+        else:
             print("自動ログイン: 完了できませんでした")
-            for o in obstacles:
+            for o in detect_obstacles(page):
                 print(f"  検出: {o}")
             PHASE0_DIR.mkdir(parents=True, exist_ok=True)
+            # ログイン前の画面だけを保存する（ログイン後の家計の画面は保存しない）
             page.screenshot(path=str(PHASE0_DIR / "login_blocked.png"), full_page=True)
             print(f"  画面を {PHASE0_DIR / 'login_blocked.png'} に保存しました。")
             input("ブラウザで手動でログインを完了できたら Enter（あきらめる場合もそのまま Enter）: ")
-        else:
-            print("自動ログイン: 成功（CAPTCHA・追加認証は出ませんでした）")
 
     if not is_logged_in(page):
         page.goto(HOME_URL)

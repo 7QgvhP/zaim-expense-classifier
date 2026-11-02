@@ -23,6 +23,8 @@ KEEP_ATTRS = {
     "class", "id", "name", "type", "role", "for", "method", "action", "href", "src",
     "placeholder", "data-toggle", "data-target", "data-bs-toggle", "data-bs-target",
 }
+# URL として伏せる属性（パスの形は残し、数字・日本語・クエリの値を伏せる）
+URL_ATTRS = {"href", "src", "action", "data-url", "data-path"}
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
 
@@ -33,7 +35,8 @@ def _mask_digits(value: str) -> str:
 def mask_url(value: str) -> str:
     """URL のクエリの値を伏せ、数字を 0 にする（パスの形は残す）。"""
     path, _, query = value.partition("?")
-    path = _mask_digits(path)
+    # 数字（IDなど）と、日本語など英数字以外の文字（店名などが入りうる）を伏せる
+    path = re.sub(r"[^\x00-\x7f]+|%[0-9A-Fa-f]{2}(?:%[0-9A-Fa-f]{2})*", "＊", _mask_digits(path))
     if not query:
         return path
     keys = [part.split("=", 1)[0] for part in query.split("&") if part]
@@ -60,7 +63,7 @@ class _Masker(HTMLParser):
         for name, value in attrs:
             if value is None:
                 parts.append(f" {name}")
-            elif name in ("href", "src", "action"):
+            elif name in URL_ATTRS:
                 parts.append(f' {name}="{escape(mask_url(value))}"')
             elif name in KEEP_ATTRS:
                 parts.append(f' {name}="{escape(_mask_digits(value))}"')

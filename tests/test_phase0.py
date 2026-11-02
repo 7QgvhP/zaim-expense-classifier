@@ -109,5 +109,64 @@ class IsAppUrlTest(unittest.TestCase):
         self.assertFalse(is_app_url("https://id.kufu.jp/signin?return=https://zaim.net/home"))
 
 
+
+class StructureTest(unittest.TestCase):
+    def test_JSONは項目名と型だけにする(self):
+        from zaim_tool.structure import describe_json
+
+        data = {
+            "money": [
+                {"id": 12345678901, "date": "2026-10-03", "place": "セブン-イレブン", "amount": 150},
+                {"id": 12345678902, "date": "2026-10-04", "place": "スーパー", "amount": 2000, "genre_id": 10101},
+            ],
+            "byId": {"111": {"name": "食費"}, "222": {"name": "交通"}},
+        }
+        text = "\n".join(describe_json(data))
+        for secret in ("セブン", "スーパー", "12345678901", "2026-10-03", "150", "食費"):
+            self.assertNotIn(secret, text)
+        self.assertIn("[2件] 要素:", text)
+        self.assertIn("id: int(11桁)", text)
+        self.assertIn("date: str(日付)", text)
+        self.assertIn("genre_id: int(5桁)", text)  # 2件目にだけある項目も拾う
+        self.assertIn("{<数字のキー> × 2件}:", text)
+
+    def test_フォームは項目名と型だけにする(self):
+        from zaim_tool.structure import describe_body
+
+        body = "utf8=%E2%9C%93&_method=patch&items%5B0%5D%5Bgenre_id%5D=10101&items%5B0%5D%5Bname%5D=%E3%81%8A%E3%81%AB%E3%81%8E%E3%82%8A&authenticity_token=SECRET"
+        lines = describe_body(body, "application/x-www-form-urlencoded")
+        self.assertIn("items[0][genre_id]: str(数字5桁)", lines)
+        self.assertIn('_method: "patch"', lines)
+        self.assertIn("items[0][name]: str", lines)
+        self.assertNotIn("SECRET", "\n".join(lines))
+        self.assertNotIn("おにぎり", "\n".join(lines))
+
+    def test_HTMLに埋め込まれたJSONを取り出す(self):
+        from zaim_tool.structure import extract_embedded_json
+
+        html = (
+            '<div data-react-props="{&quot;items&quot;:[{&quot;id&quot;:1}]}"></div>'
+            "<div data-props='{\"b\": 2}'></div>"
+            '<script type="application/json">{"a": 1}</script>'
+        )
+        found = extract_embedded_json(html)
+        self.assertEqual([w for w, _ in found], ["script(application/json) #0", "属性 data-react-props", "属性 data-props"])
+        self.assertEqual(found[1][1], {"items": [{"id": 1}]})
+
+    def test_URLの日本語と数字を伏せる(self):
+        self.assertEqual(mask_url("/places/セブン/123"), "/places/＊/000")
+        self.assertEqual(mask_url("/places/%E3%82%BB/1"), "/places/＊/0")
+        self.assertIn('data-url="/money/00000/edit"', mask_html('<i data-url="/money/12345/edit"></i>'))
+
+    def test_対象の通信先(self):
+        from tools.explore_network import is_target_host
+
+        self.assertTrue(is_target_host("https://zaim.net/money"))
+        self.assertTrue(is_target_host("https://content.zaim.net/x"))
+        self.assertTrue(is_target_host("https://id.kufu.jp/x"))
+        self.assertFalse(is_target_host("https://securepubads.g.doubleclick.net/x"))
+        self.assertFalse(is_target_host("https://evilzaim.net/x"))
+
+
 if __name__ == "__main__":
     unittest.main()
