@@ -5,7 +5,8 @@ Zaim の入出金データを取得して分析用の HTML を作り、支出を
 
 ## 構成と技術
 - Python 3.12、仮想環境は `.venv`（venv＋`requirements.txt`）
-- `zaim_tool/`: 本体のパッケージ（`config.py` 設定、`zaim_api.py` Zaim API クライアント、`summary.py` 集計）
+- `zaim_tool/`: 本体のパッケージ（`config.py` 設定、`browser.py` ログインとログイン状態の再利用、`csv_inspect.py` CSV の集計、`html_mask.py` 画面の HTML の伏せ字処理）
+- Zaim とのやり取りは、すべてブラウザ操作（Playwright）で行う。Zaim API は 2026-12-07 に提供終了のため使わない。ログインは「くふうID」（id.kufu.jp）の画面で行われる
 - `tools/`: フェーズ0の検証スクリプト。`python -m tools.<名前>` で実行する
 - `tests/`: 標準の unittest によるテスト
 - `data/`: 取得データ・DB・ログイン状態。コミットしない
@@ -23,6 +24,6 @@ Zaim の入出金データを取得して分析用の HTML を作り、支出を
 GitHub Releases は作らない（配布物がないため、タグだけでリリースとする）。
 
 ## 注意事項
-- `.env`（Zaim のパスワード、API キー、トークン）と `data/`（家計データ、ログイン状態）は、コミット・出力・共有しない。
+- `.env`（Zaim のパスワード、Claude の API キー）と `data/`（家計データ、ログイン状態）は、コミット・出力・共有しない。
 - 検証スクリプトは実アカウントに接続する。Claude は実行せず、利用者が実行して結果を共有する。
 - Zaim への書き込みは、必ず変更前の状態を保存してから行う。

@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## [1.1.0] - 2026-11-02
+
+### 変更
+- Zaim とのやり取りを、Zaim API からブラウザ操作（Playwright）に切り替えた。Zaim API が 2026-12-07 に提供終了となり、後継の API もないため（https://content.zaim.net/notices/show/2280 ）。API で取得したデータは終了後に削除する義務もあるため、取得もカテゴリの書き換えも、Web 画面の操作で行う方針とした。
+- Zaim のログインが「くふうID」（id.kufu.jp）の画面に移っていたため、ログイン後の判定を「認証サーバー・ログイン画面以外の zaim.net にいるか」に直した。あわせて、ログイン画面のうちに「移動が終わった」と判断してしまう不具合を直した。
+- ログインの処理を `zaim_tool/browser.py` にまとめ、保存済みのログイン状態を各スクリプトで再利用するようにした。
+
+### 追加
+- `tools/check_csv.py`: Web 画面から CSV を書き出せるかを試し、列・件数・支払元ごとの件数を表示する。入口が自動で見つからなければ、手で操作したダウンロードを受け取る。
+- `tools/explore_pages.py`: 明細一覧・編集画面・カテゴリ選択の画面を、店名・金額・ID などを伏せ字にした HTML で保存する。ブラウザでカテゴリを書き換える仕組みを作る材料にする。
+
+### 削除
+- Zaim API 関連（`tools/get_token.py`、`tools/check_api.py`、`zaim_tool/zaim_api.py`、`zaim_tool/summary.py`）と、`.env.example` の API キーの欄。
+- 依存ライブラリ `requests-oauthlib`。
+
 ## [1.0.1] - 2026-11-02
 
 ### 追加
