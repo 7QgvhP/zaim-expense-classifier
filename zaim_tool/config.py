@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -14,6 +15,12 @@ ENV_PATH = ROOT_DIR / ".env"
 DATA_DIR = ROOT_DIR / "data"
 SESSION_DIR = DATA_DIR / "session"
 PHASE0_DIR = DATA_DIR / "phase0"
+DB_PATH = DATA_DIR / "zaim.db"
+
+# 同期の対象の始まり。家計簿をつけ始めた日で、それより前は自動取得だけの記録のため対象にしない
+SYNC_START = date(2025, 1, 1)
+# 週次の同期で取り直す月の数（今月を含む）。カードの明細は遅れて取り込まれることがあるため
+WEEKLY_MONTHS = 2
 
 
 class ConfigError(Exception):

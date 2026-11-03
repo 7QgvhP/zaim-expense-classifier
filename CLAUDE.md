@@ -1,15 +1,16 @@
 # zaim-expense-classifier
 
 ## 概要
-Zaim の入出金データを取得して分析用の HTML を作り、支出をルールと Claude で自動分類する、個人用の Windows ツール。仕様は README の「開発の段階」を参照。現在はフェーズ0（実現性の検証）。
+Zaim の入出金データを取得して分析用の HTML を作り、支出をルールと Claude で自動分類する、個人用の Windows ツール。仕様は README の「開発の段階」を参照。現在はフェーズ1（データ取得と DB 保存）。
 
 ## 構成と技術
 - Python 3.12、仮想環境は `.venv`（venv＋`requirements.txt`）
-- `zaim_tool/`: 本体のパッケージ（`config.py` 設定、`browser.py` ログインとログイン状態の再利用、`csv_inspect.py` CSV の集計、`html_mask.py` 画面の HTML の伏せ字処理、`structure.py` 通信の中身から項目名と型だけを取り出す処理、`zaim_web.py` Zaim の画面が裏でやり取りするデータの読み取りと比較。調査で分かった通信の一覧も、ここに書いてある）
+- `zaim_tool/`: 本体のパッケージ（`config.py` 設定、`browser.py` ログインとログイン状態の再利用、`csv_inspect.py` CSV の集計、`html_mask.py` 画面の HTML の伏せ字処理、`structure.py` 通信の中身から項目名と型だけを取り出す処理、`zaim_web.py` Zaim の画面が裏でやり取りするデータの読み取りと比較。調査で分かった通信の一覧も、ここに書いてある。`db.py` DB の表の定義、`sync.py` 同期の本体、`cli.py` コマンドの入口（`python -m zaim_tool <コマンド>`））
 - Zaim とのやり取りは、すべてブラウザ操作（Playwright）で行う。Zaim API は 2026-12-07 に提供終了のため使わない。ログインは「くふうID」（id.kufu.jp）の画面で行われる
-- `tools/`: フェーズ0の検証スクリプト。`python -m tools.<名前>` で実行する
+- `tools/`: フェーズ0の検証スクリプトと、CSV との照合（`compare_csv`）。`python -m tools.<名前>` で実行する
 - `tests/`: 標準の unittest によるテスト
-- `data/`: 取得データ・DB・ログイン状態。コミットしない
+- `data/`: 取得データ・DB（`data/zaim.db`）・ログイン状態。コミットしない
+- 同期の対象は 2025-01-01 以降（`config.py` の `SYNC_START`）。週次は今月と前の月（`WEEKLY_MONTHS`）
 
 ## ビルド・テストの手順
 ```

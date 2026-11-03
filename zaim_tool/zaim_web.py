@@ -14,6 +14,9 @@ import re
 from datetime import date
 from typing import Any
 
+from playwright.sync_api import Page
+
+MONEY_URL = "https://zaim.net/money"
 DETAILS_URL = "https://zaim.net/money/details"
 
 # Receipt のうち、カテゴリの変更で変わってはいけない項目
@@ -77,3 +80,68 @@ def compare_receipts(before: dict, after: dict) -> list[str]:
     for n, (b, a) in enumerate(zip(b_items, a_items)):
         changed += [f"items[{n}].{f}" for f in ITEM_FIELDS if b.get(f) != a.get(f)]
     return changed
+
+
+# ---- ブラウザでの取得（Zaim の画面の中から、画面自身と同じように fetch で呼ぶ） ----
+
+class ZaimWebError(Exception):
+    """Zaim の画面から、想定した形のデータを取れなかったときの例外。"""
+
+
+_FETCH_JS = """async ([url, headers]) => {
+  const r = await fetch(url, {headers, credentials: 'same-origin'});
+  return [r.status, await r.text()];
+}"""
+
+
+def page_fetch(page: Page, url: str, headers: dict[str, str] | None = None) -> tuple[int, str]:
+    """Zaim の画面の中から GET し、(HTTP の状態, 本文) を返す。"""
+    page.wait_for_load_state("networkidle")  # 画面の移動中は呼べないため
+    status, text = page.evaluate(_FETCH_JS, [url, headers or {}])
+    return status, text
+
+
+# 一覧の画面（/money）に埋め込まれた一覧の名前と、DB 側の名前
+MASTER_NAMES = {
+    "Genres": "genres",
+    "PaymentCategories": "payment_categories",
+    "IncomeCategories": "income_categories",
+    "Accounts": "accounts",
+    "Places": "places",
+}
+
+
+def parse_masters(html: str) -> dict[str, Any]:
+    """一覧の画面の HTML から、ジャンル・カテゴリ・口座・お店の履歴を取り出す。"""
+    masters = {key: find_js_value(html, name) for name, key in MASTER_NAMES.items()}
+    if not isinstance(masters["genres"], list) or not masters["genres"]:
+        raise ZaimWebError("一覧の画面に、ジャンルの一覧が見つかりませんでした（画面の作りが変わった可能性）")
+    return {k: v if isinstance(v, list) else [] for k, v in masters.items()}
+
+
+class BrowserClient:
+    """ログイン済みのブラウザの画面から、明細と一覧を取得する。"""
+
+    def __init__(self, page: Page):
+        self.page = page
+        if not page.url.startswith(MONEY_URL):
+            page.goto(MONEY_URL)
+
+    def fetch_masters(self) -> dict[str, Any]:
+        status, html = page_fetch(self.page, MONEY_URL)
+        if status != 200:
+            raise ZaimWebError(f"一覧の画面を取得できませんでした（{status}）")
+        return parse_masters(html)
+
+    def fetch_month(self, month: str) -> list[dict]:
+        status, text = page_fetch(self.page, f"{DETAILS_URL}?month={month}")
+        if status != 200:
+            raise ZaimWebError(f"{month} の明細を取得できませんでした（{status}）")
+        try:
+            data = json.loads(text)
+        except ValueError:
+            raise ZaimWebError(f"{month} の明細の形が想定と違いました（ログインが切れた可能性）") from None
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ZaimWebError(f"{month} の明細の形が想定と違いました")
+        return items

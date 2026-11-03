@@ -33,6 +33,7 @@ from zaim_tool.zaim_web import (
     choose_other_genre,
     compare_receipts,
     find_js_value,
+    page_fetch,
     month_key,
     pick_candidates,
     previous_month,
@@ -74,19 +75,6 @@ class Report:
 
 
 # ---- Zaim からの読み込み（Zaim の画面の中から、画面自身と同じように fetch で呼ぶ） ----
-
-_FETCH_JS = """async ([url, headers]) => {
-  const r = await fetch(url, {headers, credentials: 'same-origin'});
-  return [r.status, await r.text()];
-}"""
-
-
-def page_fetch(page: Page, url: str, headers: dict[str, str] | None = None) -> tuple[int, str]:
-    """Zaim の画面の中から GET し、(HTTP の状態, 本文) を返す。"""
-    page.wait_for_load_state("networkidle")  # 画面の移動中は呼べないため
-    status, text = page.evaluate(_FETCH_JS, [url, headers or {}])
-    return status, text
-
 
 def fetch_details(page: Page, month: str) -> list[dict]:
     """その月の明細一覧を返す。"""

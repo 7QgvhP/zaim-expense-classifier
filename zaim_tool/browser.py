@@ -118,12 +118,13 @@ def auto_login(page: Page, email: str, password: str) -> None:
     page.wait_for_load_state("networkidle")
 
 
-def ensure_login(page: Page, settings: Settings, manual: bool = False) -> None:
+def ensure_login(page: Page, settings: Settings, manual: bool = False, interactive: bool = True) -> None:
     """ログイン済みの状態にする。
 
     1. 保存済みのログイン状態で入れれば、そのまま使う。
     2. 入れなければ、.env のメール・パスワードで自動ログインする（manual なら手で）。
     3. CAPTCHA や追加認証で止まったら、画面を保存し、手動での完了を待つ。
+       interactive が False（画面を出さない実行や、自動実行）のときは、待たずに LoginError にする。
     """
     page.goto(HOME_URL)
     page.wait_for_load_state("networkidle")
@@ -155,6 +156,8 @@ def ensure_login(page: Page, settings: Settings, manual: bool = False) -> None:
             # ログイン前の画面だけを保存する（ログイン後の家計の画面は保存しない）
             page.screenshot(path=str(PHASE0_DIR / "login_blocked.png"), full_page=True)
             print(f"  画面を {PHASE0_DIR / 'login_blocked.png'} に保存しました。")
+            if not interactive:
+                raise LoginError("自動ログインを完了できませんでした。画面を表示する設定で実行し、手動でログインしてください")
             input("ブラウザで手動でログインを完了できたら Enter（あきらめる場合もそのまま Enter）: ")
 
     if not is_logged_in(page):
