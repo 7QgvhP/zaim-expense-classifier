@@ -2,8 +2,8 @@
 
 Zaim の入出金データを取得して、カテゴリ別にグラフ化し、支出をルールと Claude で自動分類するツールです（自分の Windows PC 上だけで使う）。
 
-- バージョン: 1.7.0（`zaim_tool/__init__.py` の `__version__`）
-- 現在の段階: **フェーズ3（分類）の段階 3a**。Zaim の明細の取得と DB 保存、HTML レポートに加えて、支出をルールで分類した結果を、Zaim に書き込まずに確かめられます。
+- バージョン: 1.8.0（`zaim_tool/__init__.py` の `__version__`）
+- 現在の段階: **フェーズ3（分類）の段階 3b**。Zaim の明細の取得と DB 保存、HTML レポートに加えて、支出をルールと Claude で分類した結果を、Zaim に書き込まずに確かめられます。
 
 ## セットアップ
 
@@ -59,7 +59,7 @@ python -m zaim_tool report --open   # output/report.html を作り、ブラウ�
 
 ## 分類（フェーズ3）
 
-支出のジャンルを、ルール（`rules/rules.yaml`）と Claude で決め、Zaim に書き込みます。いまは**段階 3a**で、ルールでの判定を、Zaim に書き込まずに確かめるところまでできます（Claude での判定は 3b、書き込みと `undo` は 3c で加えます）。
+支出のジャンルを、ルール（`rules/rules.yaml`）と Claude で決め、Zaim に書き込みます。いまは**段階 3b**で、ルールと Claude での判定を、Zaim に書き込まずに確かめるところまでできます（書き込みと `undo` は 3c で加えます）。
 
 ```powershell
 python -m zaim_tool rules genres                  # Zaim のカテゴリとジャンルの一覧
@@ -67,12 +67,18 @@ python -m zaim_tool rules draft                   # お店の履歴から、ル�
 python -m zaim_tool rules check                   # ルールの誤りと、当てはまる支出の数を確かめる
 python -m zaim_tool classify --dry-run            # 週次: 「未分類」「その他」の支出を判定する（書き込まない）
 python -m zaim_tool classify --mode full --dry-run  # 全件チェック: すべての支出を判定する（書き込まない）
+python -m zaim_tool classify --dry-run --no-ai    # Claude を使わず、ルールだけで判定する
 ```
 
 - 対象は支出だけです。削除の印が付いた明細と、品目が複数ある明細は対象にしません。
 - ルールの書き方は `rules/rules.yaml` の先頭に書いてあります。お店・品目・メモ・口座の文字（含む・等しい・正規表現）と、金額（以上・以下）で条件を書き、`priority` の小さいものから当てはめます。
 - `rules draft` は、同じジャンルを3回以上・8割以上使ったお店を、「このお店はこのジャンル」というルールの下書きにします。下書きは Git に入れません。確かめて、使うものだけを `rules.yaml` に写してください。
-- `rules/guidelines.md` には、ルールにしにくい分類の方針を文章で書きます（段階 3b から、Claude が読みます）。
+- `rules/guidelines.md` には、ルールにしにくい分類の方針を文章で書きます。Claude が判定のときに読みます。
+- ルールで決まらなかった支出は、Claude（Claude Haiku 5.5）が判定します。`.env` の `ANTHROPIC_API_KEY` が必要です。
+  - Claude に送るのは、お店・品目・メモ・口座・金額・今のジャンルと、同じお店で過去に使ったジャンルです（日付は送りません）。20件ずつまとめて送り、ジャンルは Zaim のジャンルの一覧から選ばせます。
+  - 自信度が 0.7 未満のものは「確認待ち」にします（3c からも、Zaim には書き込みません）。
+  - Claude の判定は記録し、ルール・方針・明細が変わらなければ、次の実行で使い回します（確認待ちを毎回判定し直さず、費用を抑えるため）。判定し直すには `--rejudge` を付けます。
+  - 費用の見込みと、使った費用（概算、円）を表示します。全件チェックでは、Claude に送る前に、件数と費用の見込みを示して確認します。週次では、今月の費用が目安の300円を超えそうなときだけ確認します（`--yes` で確認を省きます）。
 - `classify --dry-run` の結果の一覧は `data/classify/` に CSV で保存されます。家計のデータが入っているので、共有しないでください。
 
 ### CSV と照らし合わせる
@@ -176,6 +182,6 @@ python -m unittest discover -s tests -t .
 0. 実現性の検証（完了）
 1. データ取得と DB 保存（`sync`。ブラウザ操作で取得する）（完了）
 2. HTML レポート（`report`）（完了）
-3. 分類機能（ルール＋Claude、分類ログ、`--dry-run`、`undo`） ← いまここ（3a: ルールでの判定と dry-run）
+3. 分類機能（ルール＋Claude、分類ログ、`--dry-run`、`undo`） ← いまここ（3b: Claude での判定と dry-run）
 4. 週次の自動実行と通知
 5. 全件チェックモード

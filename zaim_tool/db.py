@@ -6,6 +6,7 @@
 - money_events: 同期で見つけた変化（追加・更新・削除・復活）の履歴。人の手でのジャンルの変更もここで分かる
 - genres / categories / accounts / places: Zaim の画面に埋め込まれた一覧（同期のたびに入れ替える）
 - runs: 実行の履歴（同期・分類・取り消し）
+- judgments: Claude による判定の記録（ルールと方針、明細が変わらなければ使い回す。確認待ちを毎回判定し直さないため）
 - changes: 分類による書き換えの記録（フェーズ3で使う。undo はこれを使う）
 """
 
@@ -17,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -108,6 +109,20 @@ CREATE TABLE IF NOT EXISTS places (
     count INTEGER,                 -- このお店で、このジャンルを使った回数
     synced_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS judgments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES runs(id),
+    money_id INTEGER NOT NULL,
+    source TEXT NOT NULL,          -- claude
+    genre_id INTEGER,              -- 判定したジャンル（判定できなければ NULL）
+    confidence REAL,
+    reason TEXT,
+    state TEXT NOT NULL,           -- ok（しきい値以上）/ pending（確認待ち）/ error（判定できなかった）
+    basis TEXT NOT NULL,           -- 判定の前提（ルール・方針・判定のしかたの版と、明細の中身）
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS judgments_money ON judgments(money_id);
 
 CREATE TABLE IF NOT EXISTS changes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

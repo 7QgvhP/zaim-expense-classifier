@@ -3,7 +3,7 @@
 いまあるコマンド:
   sync      Zaim の明細を取得して DB に保存する
   report    DB から分析用の HTML レポートを作る（Zaim には接続しない）
-  classify  支出をルールで分類する（いまは --dry-run のみ。Zaim には書き込まない）
+  classify  支出をルールと Claude で分類する（いまは --dry-run のみ。Zaim には書き込まない）
   rules     ルールの確認（check）、下書きづくり（draft）、ジャンルの一覧（genres）
 """
 
@@ -127,8 +127,28 @@ def _load_rules(conn):
     return rules
 
 
+def _make_claude_judge(conn):
+    """Claude での判定の準備。API キーが無ければ None（理由を表示する）。"""
+    import anthropic
+
+    from zaim_tool.ai_judge import ClaudeJudge, Genre
+    from zaim_tool.rules import GUIDELINES_PATH, genre_lookup
+
+    settings = load_settings()
+    try:
+        settings.require("anthropic_api_key")
+    except ConfigError as e:
+        print(e)
+        return None
+    genres = [Genre(gid, cat, label) for (cat, label), gid in sorted(genre_lookup(conn).items(), key=lambda kv: kv[1])]
+    guidelines = GUIDELINES_PATH.read_text(encoding="utf-8") if GUIDELINES_PATH.exists() else ""
+    return ClaudeJudge(anthropic.Anthropic(api_key=settings.anthropic_api_key), genres, guidelines)
+
+
 def cmd_classify(args: argparse.Namespace) -> int:
-    from zaim_tool.classify import STATUS_TEXT, run_dry
+    from zaim_tool import ai_judge
+    from zaim_tool.classify import STATUS_TEXT, month_cost_jpy, run_dry
+    from zaim_tool.rules import GUIDELINES_PATH, RULES_PATH
 
     if not args.dry_run:
         print("Zaim への書き込みは、まだ使えません（段階 3c で追加します）。--dry-run を付けて実行してください。")
@@ -140,17 +160,61 @@ def cmd_classify(args: argparse.Namespace) -> int:
         rules = _load_rules(conn)
         if rules is None:
             return 1
-        summary, path, run_id = run_dry(conn, rules, args.mode, SYNC_START.isoformat())
+        judge_ai = None
+        if not args.no_ai:
+            judge_ai = _make_claude_judge(conn)
+            if judge_ai is None:
+                print("Claude を使わずにルールだけで試すには、--no-ai を付けてください。")
+                return 1
+        spent = month_cost_jpy(conn, date.today().strftime("%Y-%m"))
+
+        def confirm(count: int, yen: float) -> bool:
+            """Claude に送る前の確認。全件チェックでは必ず、週次では月の目安を超えそうなときだけ聞く。"""
+            print(f"Claude で判定する明細: {count} 件（費用の見込み 約 {yen:.1f} 円。今月の分類で使った費用 約 {spent:.1f} 円）")
+            over = spent + yen > ai_judge.MONTHLY_BUDGET_JPY
+            if over:
+                print(f"注意: 今月の費用が、目安の {ai_judge.MONTHLY_BUDGET_JPY} 円を超える見込みです。")
+            if args.yes or (args.mode == "weekly" and not over):
+                return True
+            return input("Claude で判定しますか？ (y/N): ").strip().lower() == "y"
+
+        rules_text = RULES_PATH.read_text(encoding="utf-8") if RULES_PATH.exists() else ""
+        guidelines = GUIDELINES_PATH.read_text(encoding="utf-8") if GUIDELINES_PATH.exists() else ""
+        try:
+            summary, path, run_id = run_dry(
+                conn, rules, args.mode, SYNC_START.isoformat(), judge_ai, rules_text, guidelines,
+                rejudge=args.rejudge, confirm=confirm,
+            )
+        except Exception as e:  # API の失敗など。判定済みの分は記録してある
+            import anthropic
+
+            if not isinstance(e, anthropic.APIError):
+                raise
+            print(f"Claude の呼び出しに失敗しました（{type(e).__name__}）。判定できた分は記録してあり、次の実行で使い回します。")
+            return 1
     finally:
         conn.close()
     mode_text = "週次（未分類・その他だけ）" if args.mode == "weekly" else "全件チェック"
     print(f"分類の試し（{mode_text}、実行番号 {run_id}）: 対象 {summary['targets']} 件。Zaim には書き込んでいません。")
-    for key in ("change", "same", "no_rule"):
-        print(f"  {STATUS_TEXT[key]}: {summary[key]} 件")
+    for key, text in STATUS_TEXT.items():
+        if summary[key] or key != "no_rule":
+            print(f"  {text}: {summary[key]} 件")
     if summary["by_rule"]:
         print("ルールごと（変える / 今と同じ）:")
         for rule_id, c in summary["by_rule"].items():
             print(f"  {rule_id}: {c.get('change', 0)} / {c.get('same', 0)}")
+    ai = summary["ai"]
+    if summary.get("claude"):
+        c = summary["claude"]
+        print(f"Claude の判定: 変える {c.get('change', 0)}、今と同じ {c.get('same', 0)}、"
+              f"確認待ち {c.get('pending', 0)}、判定できなかった {c.get('error', 0)}"
+              f"（うち前回の判定の使い回し {ai['reused']} 件）")
+    if ai.get("skipped"):
+        print("ルールで決まらなかった明細は、Claude で判定していません。")
+    if "usage" in summary and summary["usage"]["requests"]:
+        u = summary["usage"]
+        print(f"Claude の使用量: {u['requests']} 回、入力 {u['input_tokens']}・出力 {u['output_tokens']}・"
+              f"キャッシュ読み込み {u['cache_read_tokens']} トークン、費用 約 {u['cost_jpy']:.2f} 円")
     print(f"結果の一覧: {path}")
     print("（家計のデータが入っているので、共有しないでください。上の件数は共有してかまいません）")
     return 0
@@ -219,10 +283,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_report.add_argument("--output", metavar="PATH", help=f"出力先（既定: {REPORT_PATH.relative_to(REPORT_PATH.parents[1])}）")
     p_report.set_defaults(func=cmd_report)
 
-    p_cls = sub.add_parser("classify", help="支出をルールで分類する（いまは --dry-run のみ）")
+    p_cls = sub.add_parser("classify", help="支出をルールと Claude で分類する（いまは --dry-run のみ）")
     p_cls.add_argument("--mode", choices=("weekly", "full"), default="weekly",
                        help="weekly: 未分類・その他だけ（既定） / full: すべての支出")
     p_cls.add_argument("--dry-run", action="store_true", help="Zaim に書き込まず、判定の結果だけを出す")
+    p_cls.add_argument("--no-ai", action="store_true", help="Claude を使わず、ルールだけで判定する")
+    p_cls.add_argument("--rejudge", action="store_true", help="前回の Claude の判定を使い回さず、判定し直す")
+    p_cls.add_argument("--yes", action="store_true", help="Claude に送る前の確認を省く")
     p_cls.set_defaults(func=cmd_classify)
 
     p_rules = sub.add_parser("rules", help="ルールの確認・下書き・ジャンルの一覧")

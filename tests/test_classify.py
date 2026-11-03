@@ -129,7 +129,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(summary["change"], 1)
         with path.open(encoding="utf-8-sig") as f:
             rows = list(csv.DictReader(f))
-        self.assertEqual([r["判定"] for r in rows], ["変える", "ルールなし（3b で Claude が判定）"])
+        self.assertEqual([r["判定"] for r in rows], ["変える", "ルールなし（Claude は使っていない）"])
         self.assertEqual(rows[0]["新しいジャンル"], "食料品")
         run = self.conn.execute("SELECT kind, mode, status FROM runs WHERE id = ?", (run_id,)).fetchone()
         self.assertEqual(tuple(run), ("classify", "weekly-dryrun", "ok"))
