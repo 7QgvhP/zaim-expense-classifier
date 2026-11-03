@@ -1,7 +1,8 @@
 """コマンドの入口（python -m zaim_tool <コマンド>）。
 
 いまあるコマンド:
-  sync  Zaim の明細を取得して DB に保存する
+  sync    Zaim の明細を取得して DB に保存する
+  report  DB から分析用の HTML レポートを作る（Zaim には接続しない）
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import sys
 from datetime import date
 
 from zaim_tool import __version__
-from zaim_tool.config import DB_PATH, SYNC_START, WEEKLY_MONTHS, ConfigError, load_settings
+from zaim_tool.config import DB_PATH, REPORT_PATH, SYNC_START, WEEKLY_MONTHS, ConfigError, load_settings
 
 # 月ごとの取得の間にあける時間（ミリ秒）。Zaim に負担をかけないため
 FETCH_WAIT_MS = 3000
@@ -77,6 +78,29 @@ def cmd_sync(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from zaim_tool.db import connect
+    from zaim_tool.report import write_report
+
+    if not DB_PATH.exists():
+        print("DB がありません。先に python -m zaim_tool sync --all を実行してください。")
+        return 1
+    conn = connect(DB_PATH)
+    try:
+        path = write_report(conn, SYNC_START.isoformat(), Path(args.output) if args.output else REPORT_PATH)
+    finally:
+        conn.close()
+    print(f"レポートを作りました: {path}")
+    print("家計のデータが入っているので、人に送ったり、公開したりしないでください。")
+    if args.open:
+        import webbrowser
+
+        webbrowser.open(path.resolve().as_uri())
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m zaim_tool", description="Zaim 家計分析・自動分類ツール")
     parser.add_argument("--version", action="version", version=__version__)
@@ -88,6 +112,11 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--from", dest="from_month", metavar="YYYY-MM", help="指定した月から今月までを取得する")
     p_sync.add_argument("--headless", action="store_true", help="ブラウザの画面を表示しない")
     p_sync.set_defaults(func=cmd_sync)
+
+    p_report = sub.add_parser("report", help="DB から分析用の HTML レポートを作る")
+    p_report.add_argument("--open", action="store_true", help="作った後に、ブラウザで開く")
+    p_report.add_argument("--output", metavar="PATH", help=f"出力先（既定: {REPORT_PATH.relative_to(REPORT_PATH.parents[1])}）")
+    p_report.set_defaults(func=cmd_report)
     return parser
 
 

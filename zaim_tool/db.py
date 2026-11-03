@@ -2,6 +2,7 @@
 
 表:
 - money: Zaim の明細（明細ID ごとに1行）。Zaim から消えた明細も消さずに、deleted_at を付けて残す
+- money_items: 品目が複数ある明細の、品目ごとのジャンルと金額（編集画面から取得）
 - money_events: 同期で見つけた変化（追加・更新・削除・復活）の履歴。人の手でのジャンルの変更もここで分かる
 - genres / categories / accounts / places: Zaim の画面に埋め込まれた一覧（同期のたびに入れ替える）
 - runs: 実行の履歴（同期・分類・取り消し）
@@ -16,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -53,6 +54,16 @@ CREATE TABLE IF NOT EXISTS money (
 );
 CREATE INDEX IF NOT EXISTS money_month ON money(month);
 CREATE INDEX IF NOT EXISTS money_date ON money(date);
+
+CREATE TABLE IF NOT EXISTS money_items (
+    item_id INTEGER PRIMARY KEY,   -- 品目の ID
+    money_id INTEGER NOT NULL,     -- 明細（一覧の1件）の ID
+    genre_id INTEGER,
+    amount INTEGER,
+    name TEXT,
+    synced_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS money_items_money ON money_items(money_id);
 
 CREATE TABLE IF NOT EXISTS money_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

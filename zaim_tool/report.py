@@ -1,0 +1,139 @@
+"""DB の明細から、分析用の HTML レポート（1つのファイル）を作る（report コマンドの本体）。
+
+集計のルール:
+- 対象は支出（payment）と収入（income）。振替は除く。残高調整は Zaim の明細一覧に無い
+- Zaim の「集計の設定」（calc_flag）に従う
+  - 0（常に含めない）: 除く
+  - 3（年ごとのみ含める）: 年の集計にだけ入れる（月の集計には入れない）
+  - それ以外（10 = 常に含める、など）: 月にも年にも入れる
+- 品目が複数ある明細は、品目ごとの内訳（money_items）があれば、品目ごとのジャンルと金額で集計する
+- 削除の印が付いた明細は除く
+
+HTML には、グラフの部品（plotly.js）と、月・種別・カテゴリ・ジャンルごとの合計を埋め込む。
+明細1件ごとのデータ（お店、メモなど）は埋め込まない。
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from zaim_tool import __version__
+
+TEMPLATE_PATH = Path(__file__).with_name("report_template.html")
+# 集計の設定（calc_flag）の値
+CALC_NEVER = 0
+CALC_YEAR_ONLY = 3
+MODES = ("payment", "income")
+UNKNOWN = "（不明）"
+
+
+def _genre_table(conn: sqlite3.Connection) -> dict[int, tuple[str, str]]:
+    """ジャンルID → (カテゴリ名, ジャンル名)。"""
+    return {
+        r["id"]: (r["category"] or UNKNOWN, r["label"])
+        for r in conn.execute(
+            "SELECT g.id, g.label, c.name AS category FROM genres g LEFT JOIN categories c ON c.id = g.category_id"
+        )
+    }
+
+
+def build_rows(conn: sqlite3.Connection, start: str) -> tuple[list[list[Any]], dict[str, int]]:
+    """集計の行 [月(YYYY-MM), 種別, カテゴリ, ジャンル, 範囲(all/year), 金額] と、除いた件数を返す。"""
+    genres = _genre_table(conn)
+    items: dict[int, list[sqlite3.Row]] = defaultdict(list)
+    for r in conn.execute("SELECT * FROM money_items ORDER BY item_id"):
+        items[r["money_id"]].append(r)
+
+    totals: dict[tuple[str, str, str, str, str], int] = defaultdict(int)
+    excluded = {"transfer": 0, "calc_never": 0}
+    for m in conn.execute(
+        "SELECT id, mode, date, amount, category_name, genre_label, calc_flag FROM money"
+        " WHERE deleted_at IS NULL AND date >= ? ORDER BY date",
+        (start,),
+    ):
+        if m["mode"] not in MODES:
+            excluded["transfer"] += m["mode"] == "transfer"
+            continue
+        if m["calc_flag"] == CALC_NEVER:
+            excluded["calc_never"] += 1
+            continue
+        month = m["date"][:7]
+        scope = "year" if m["calc_flag"] == CALC_YEAR_ONLY else "all"
+        category = m["category_name"] or UNKNOWN
+        genre = m["genre_label"] or category
+        parts = items.get(m["id"])
+        if m["mode"] == "payment" and parts:
+            for it in parts:
+                cat, gen = genres.get(it["genre_id"], (category, genre))
+                totals[(month, m["mode"], cat, gen, scope)] += it["amount"] or 0
+        else:
+            totals[(month, m["mode"], category, genre, scope)] += m["amount"] or 0
+    rows = [[*k, v] for k, v in sorted(totals.items()) if v]
+    return rows, excluded
+
+
+def category_order(conn: sqlite3.Connection, rows: list[list[Any]]) -> dict[str, list[str]]:
+    """種別ごとのカテゴリの並び（Zaim の ID の順で固定。色はこの順で割り当てる）。"""
+    order: dict[str, list[str]] = {}
+    for mode in MODES:
+        names = [r["name"] for r in conn.execute("SELECT name FROM categories WHERE mode = ? ORDER BY id", (mode,))]
+        extra = sorted({r[2] for r in rows if r[1] == mode} - set(names))
+        order[mode] = [n for n in names if any(r[1] == mode and r[2] == n for r in rows)] + extra
+    return order
+
+
+def genre_order(conn: sqlite3.Connection, rows: list[list[Any]]) -> dict[str, list[str]]:
+    """カテゴリごとのジャンルの並び（Zaim の ID の順で固定）。"""
+    ids = {r["label"]: r["id"] for r in conn.execute("SELECT id, label FROM genres ORDER BY id DESC")}
+    by_cat: dict[str, set[str]] = defaultdict(set)
+    for r in rows:
+        by_cat[f"{r[1]}|{r[2]}"].add(r[3])
+    return {k: sorted(v, key=lambda g: (ids.get(g, 10**12), g)) for k, v in by_cat.items()}
+
+
+def build_payload(conn: sqlite3.Connection, start: str) -> dict[str, Any]:
+    """HTML に埋め込むデータを作る。"""
+    rows, excluded = build_rows(conn, start)
+    months = sorted({r[0] for r in rows})
+    last_sync = conn.execute("SELECT MAX(finished_at) FROM runs WHERE kind = 'sync' AND status = 'ok'").fetchone()[0]
+    return {
+        "version": __version__,
+        "generated_at": datetime.now().isoformat(timespec="minutes"),
+        "last_sync": last_sync,
+        "months": months,
+        "categories": category_order(conn, rows),
+        "genres": genre_order(conn, rows),
+        "rows": rows,
+        "excluded": excluded,
+    }
+
+
+def _json_for_script(data: Any) -> str:
+    """<script> の中に安全に埋め込める JSON にする。"""
+    return json.dumps(data, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
+
+
+def render_html(payload: dict[str, Any], plotly_js: str | None = None) -> str:
+    """テンプレートにデータとグラフの部品を入れて、HTML を返す。"""
+    if plotly_js is None:
+        from plotly.offline import get_plotlyjs
+
+        plotly_js = get_plotlyjs()
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    return (
+        template.replace("/*__PLOTLY_JS__*/", plotly_js.replace("</script", "<\\/script"))
+        .replace("/*__DATA__*/null", _json_for_script(payload))
+    )
+
+
+def write_report(conn: sqlite3.Connection, start: str, out_path: Path) -> Path:
+    """レポートを作って書き出し、その場所を返す。"""
+    html = render_html(build_payload(conn, start))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(html, encoding="utf-8", newline="\n")
+    return out_path

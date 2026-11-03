@@ -16,6 +16,8 @@ DATA_DIR = ROOT_DIR / "data"
 SESSION_DIR = DATA_DIR / "session"
 PHASE0_DIR = DATA_DIR / "phase0"
 DB_PATH = DATA_DIR / "zaim.db"
+# レポートの出力先（家計のデータを含むため、コミットしない）
+REPORT_PATH = ROOT_DIR / "output" / "report.html"
 
 # 同期の対象の始まり。家計簿をつけ始めた日で、それより前は自動取得だけの記録のため対象にしない
 SYNC_START = date(2025, 1, 1)

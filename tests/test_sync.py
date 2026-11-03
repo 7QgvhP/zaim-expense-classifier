@@ -38,6 +38,8 @@ class FakeClient:
     def __init__(self, months):
         self.months = months  # {"YYYYMM": [明細, ...]}
         self.fail_on = None
+        self.receipts = {}    # {明細ID: 編集画面の明細}
+        self.receipt_calls = []
 
     def fetch_masters(self):
         return MASTERS
@@ -46,6 +48,12 @@ class FakeClient:
         if month == self.fail_on:
             raise RuntimeError("取得に失敗")
         return list(self.months.get(month, []))
+
+    def fetch_receipt(self, money_id):
+        self.receipt_calls.append(money_id)
+        if money_id not in self.receipts:
+            raise RuntimeError("編集画面を取得できない")
+        return self.receipts[money_id]
 
 
 class MonthTest(unittest.TestCase):
@@ -172,6 +180,36 @@ class SyncTest(unittest.TestCase):
         self.assertIsNone(self.money(1))
         run = self.conn.execute("SELECT status FROM runs ORDER BY id DESC").fetchone()
         self.assertEqual(run["status"], "error")
+
+
+    def test_複数品目の明細は品目ごとの内訳を取る(self):
+        multi = {**item(1, "2025-01-05", amount=900), "child_ids": [12]}
+        client = FakeClient({"202501": [multi, item(2, "2025-01-06")]})
+        client.receipts[1] = {"id": 1, "items": [
+            {"id": 11, "genre_id": 101, "amount": 600, "name": ""},
+            {"id": 12, "genre_id": 201, "amount": 300, "name": ""},
+        ]}
+        r = self.run_sync(client, ["202501"])
+        self.assertEqual(r.total("receipts"), 1)
+        self.assertEqual(client.receipt_calls, [1])  # 品目が1つの明細は取得しない
+        rows = self.conn.execute("SELECT item_id, genre_id, amount FROM money_items ORDER BY item_id").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [(11, 101, 600), (12, 201, 300)])
+
+        self.run_sync(client, ["202501"])  # 変化が無く、内訳も取得済みなら、取り直さない
+        self.assertEqual(client.receipt_calls, [1])
+
+        client.months["202501"] = [{**multi, "child_ids": []}, item(2, "2025-01-06")]  # 品目が1つになった
+        self.run_sync(client, ["202501"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM money_items").fetchone()[0], 0)
+
+    def test_内訳を取れなくても同期は続ける(self):
+        client = FakeClient({"202501": [{**item(1, "2025-01-05"), "child_ids": [12]}]})
+        r = self.run_sync(client, ["202501"])
+        self.assertEqual((r.total("added"), r.total("receipts")), (1, 0))
+        self.assertTrue(any("内訳" in w for w in r.warnings))
+        self.assertEqual(client.receipt_calls, [1])
+        self.run_sync(client, ["202501"])  # 未取得のままなので、次の同期で取り直す
+        self.assertEqual(client.receipt_calls, [1, 1])
 
 
 class ParseMastersTest(unittest.TestCase):

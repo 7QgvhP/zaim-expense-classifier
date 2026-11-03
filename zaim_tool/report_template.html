@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>家計レポート</title>
+<style>
+  /* 色は役割ごとの変数で定義し、ダークモードでは同じ役割の値を差し替える */
+  :root {
+    color-scheme: light;
+    --surface-0: #f4f4f2;
+    --surface-1: #fcfcfb;
+    --border: #e2e1dc;
+    --grid: #ebeae6;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #7a7974;
+    --accent: #2a78d6;
+    --other: #a3a29c;
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+    --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-0: #121211;
+      --surface-1: #1a1a19;
+      --border: #33332f;
+      --grid: #2a2a27;
+      --text-primary: #f0efec;
+      --text-secondary: #c3c2b7;
+      --text-muted: #8f8e86;
+      --accent: #3987e5;
+      --other: #6b6a64;
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+      --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--surface-0); color: var(--text-primary);
+    font-family: "Yu Gothic UI", "Meiryo", system-ui, sans-serif; font-size: 14px; line-height: 1.5;
+  }
+  header { padding: 20px 24px 8px; }
+  h1 { margin: 0; font-size: 20px; }
+  .meta { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+  nav.tabs { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--border); }
+  nav.tabs button {
+    border: 0; background: none; color: var(--text-secondary); padding: 10px 14px; cursor: pointer;
+    font: inherit; border-bottom: 2px solid transparent;
+  }
+  nav.tabs button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 16px 24px 32px; max-width: 1280px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-bottom: 16px; }
+  .filters label { color: var(--text-secondary); font-size: 12px; margin-right: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button {
+    border: 0; background: var(--surface-1); color: var(--text-secondary); padding: 5px 12px; cursor: pointer; font: inherit;
+  }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  select {
+    font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--surface-1); color: var(--text-primary);
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px 8px; min-width: 0; }
+  .card h2 { margin: 0; font-size: 15px; }
+  .card .sub { color: var(--text-muted); font-size: 12px; margin: 2px 0 4px; }
+  .chart { width: 100%; height: 360px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
+  td.num, th.num { text-align: right; }
+  th { color: var(--text-secondary); font-weight: 600; font-size: 12px; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .note { color: var(--text-muted); font-size: 12px; margin-top: 16px; }
+  .placeholder { padding: 40px; text-align: center; color: var(--text-secondary); }
+  @media (max-width: 600px) {
+    header, main { padding-left: 16px; padding-right: 16px; }
+    nav.tabs { padding: 0 16px; }
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>家計レポート</h1>
+  <div class="meta" id="meta"></div>
+</header>
+<nav class="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-tab="analysis">支出・収入</button>
+  <button role="tab" aria-selected="false" data-tab="log">分類ログ</button>
+</nav>
+<main>
+  <section id="tab-analysis">
+    <div class="filters">
+      <div><label>種別</label><span class="seg" id="mode-seg">
+        <button data-value="payment" aria-pressed="true">支出</button><button data-value="income" aria-pressed="false">収入</button>
+      </span></div>
+      <div><label>単位</label><span class="seg" id="unit-seg">
+        <button data-value="month" aria-pressed="true">月</button><button data-value="year" aria-pressed="false">年</button>
+      </span></div>
+      <div><label for="category">カテゴリ</label><select id="category"></select></div>
+      <div><label for="period">構成比・表の期間</label><select id="period"></select></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h2 id="t-trend"></h2><div class="sub" id="s-trend"></div><div class="chart" id="c-trend"></div></div>
+      <div class="card"><h2 id="t-share"></h2><div class="sub" id="s-share"></div><div class="chart" id="c-share"></div></div>
+      <div class="card"><h2 id="t-years"></h2><div class="sub">月ごとの合計を、年ごとの線で比べる（「年ごとのみ含める」の明細は入らない）</div><div class="chart" id="c-years"></div></div>
+      <div class="card"><h2>収支</h2><div class="sub" id="s-balance"></div><div class="chart" id="c-balance"></div></div>
+      <div class="card" style="grid-column: 1 / -1"><h2 id="t-table"></h2><div class="sub">構成比のグラフと同じ内容を、表で示す</div><table id="table"></table></div>
+    </div>
+    <p class="note" id="note"></p>
+  </section>
+  <section id="tab-log" hidden>
+    <div class="card placeholder">分類ログは、分類の機能（フェーズ3）を作ったときに表示します。</div>
+  </section>
+</main>
+<script>/*__PLOTLY_JS__*/</script>
+<script>
+"use strict";
+const DATA = /*__DATA__*/null;
+const MODE_NAME = { payment: "支出", income: "収入" };
+const MAX_SERIES = 8;          // 色の数。超えた分は「その他」にまとめる
+const OTHER = "その他（まとめ）";
+const state = { mode: "payment", unit: "month", category: "", period: "" };
+
+// ---- 色（CSS の変数から読む。ダークモードの切り替えにも追従する） ----
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const slotColor = (i) => css(`--s${(i % MAX_SERIES) + 1}`);
+const yen = (v) => Math.round(v).toLocaleString("ja-JP") + "円";
+
+// ---- 集計 ----
+// 単位が「月」のときは「年ごとのみ含める」の行を入れない
+const usable = (r) => state.unit === "year" || r[4] !== "year";
+const periodOf = (month) => (state.unit === "year" ? month.slice(0, 4) : month);
+// 横軸の目盛りの表記（月は「1月」のように短くし、1月と最初の月にだけ年を添える）
+function periodTicks(ps) {
+  const text = ps.map((p, i) => {
+    if (state.unit === "year") return `${p}年`;
+    const m = Number(p.slice(5));
+    return m === 1 || i === 0 ? `${m}月<br>${p.slice(0, 4)}` : `${m}月`;
+  });
+  return { type: "category", tickmode: "array", tickvals: ps, ticktext: text, tickangle: 0 };
+}
+function periods() {
+  const list = DATA.months.map(periodOf);
+  return [...new Set(list)];
+}
+// 系列（カテゴリ、または選んだカテゴリのジャンル）の並びと色を、全期間の合計で一度だけ決める
+function seriesDef() {
+  if (!state.category) {
+    const names = DATA.categories[state.mode] || [];
+    return { key: (r) => r[2], names, color: (n) => slotColor(names.indexOf(n)) };
+  }
+  const all = DATA.genres[`${state.mode}|${state.category}`] || [];
+  let names = all;
+  if (all.length > MAX_SERIES) {
+    const total = {};
+    DATA.rows.filter((r) => r[1] === state.mode && r[2] === state.category)
+      .forEach((r) => { total[r[3]] = (total[r[3]] || 0) + r[5]; });
+    const keep = new Set([...all].sort((a, b) => (total[b] || 0) - (total[a] || 0)).slice(0, MAX_SERIES - 1));
+    names = all.filter((g) => keep.has(g)).concat([OTHER]);
+  }
+  const fold = (g) => (names.includes(g) ? g : OTHER);
+  return {
+    key: (r) => fold(r[3]), names,
+    color: (n) => (n === OTHER ? css("--other") : slotColor(names.indexOf(n))),
+  };
+}
+function selectedRows(mode = state.mode) {
+  return DATA.rows.filter((r) => r[1] === mode && usable(r) && (!state.category || mode !== state.mode || r[2] === state.category));
+}
+function sumBy(rows, keyFn) {
+  const out = {};
+  rows.forEach((r) => { const k = keyFn(r); out[k] = (out[k] || 0) + r[5]; });
+  return out;
+}
+
+// ---- グラフの共通の見た目 ----
+function baseLayout(extra = {}) {
+  return Object.assign({
+    paper_bgcolor: css("--surface-1"), plot_bgcolor: css("--surface-1"),
+    font: { family: getComputedStyle(document.body).fontFamily, color: css("--text-secondary"), size: 12 },
+    margin: { l: 72, r: 12, t: 8, b: 40 },
+    hoverlabel: { bgcolor: css("--surface-1"), bordercolor: css("--border"), font: { color: css("--text-primary") } },
+    legend: { orientation: "h", y: -0.18, font: { color: css("--text-secondary") } },
+    xaxis: { gridcolor: css("--grid"), linecolor: css("--border"), tickfont: { color: css("--text-muted") } },
+    yaxis: {
+      gridcolor: css("--grid"), zerolinecolor: css("--border"), tickfont: { color: css("--text-muted") },
+      tickformat: ",.0f", ticksuffix: "円", rangemode: "tozero",
+    },
+    separators: ".,",
+  }, extra);
+}
+const CONFIG = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d"] };
+
+// ---- 1. カテゴリ別の推移（積み上げ棒） ----
+function drawTrend() {
+  const def = seriesDef();
+  const ps = periods();
+  const rows = selectedRows();
+  const traces = def.names.map((name) => {
+    const by = sumBy(rows.filter((r) => def.key(r) === name), (r) => periodOf(r[0]));
+    return {
+      type: "bar", name, x: ps, y: ps.map((p) => by[p] || 0),
+      marker: { color: def.color(name), line: { color: css("--surface-1"), width: 2 } },
+      hovertemplate: `%{x}<br>${name}: %{y:,.0f}円<extra></extra>`,
+    };
+  }).filter((t) => t.y.some((v) => v));
+  const target = state.category ? `「${state.category}」のジャンル別` : "カテゴリ別";
+  document.getElementById("t-trend").textContent = `${MODE_NAME[state.mode]}の${target}の推移`;
+  document.getElementById("s-trend").textContent = state.unit === "year" ? "年ごとの合計" : "月ごとの合計";
+  const layout = baseLayout({ barmode: "stack", bargap: 0.35 });
+  Object.assign(layout.xaxis, periodTicks(ps));
+  Plotly.react("c-trend", traces, layout, CONFIG);
+}
+
+// ---- 2. 構成比（ドーナツ） と 表 ----
+function shareData() {
+  const def = seriesDef();
+  const by = sumBy(selectedRows().filter((r) => periodOf(r[0]) === state.period), def.key);
+  const names = def.names.filter((n) => by[n] > 0);
+  const total = names.reduce((s, n) => s + by[n], 0);
+  return { def, by, names, total };
+}
+function drawShare() {
+  const { def, by, names, total } = shareData();
+  const label = state.category ? `「${state.category}」のジャンル別` : "カテゴリ別";
+  document.getElementById("t-share").textContent = `${MODE_NAME[state.mode]}の${label}の構成比`;
+  document.getElementById("s-share").textContent = `${state.period}（合計 ${yen(total)}）`;
+  const trace = {
+    type: "pie", hole: 0.55, sort: false, direction: "clockwise",
+    labels: names, values: names.map((n) => by[n]),
+    marker: { colors: names.map(def.color), line: { color: css("--surface-1"), width: 2 } },
+    // 割合の文字は、色の上ではなく外側に、通常の文字色で出す（読みやすさのため）
+    texttemplate: "%{percent:.1%}", textposition: "outside", textfont: { color: css("--text-secondary") },
+    hovertemplate: "%{label}<br>%{value:,.0f}円（%{percent}）<extra></extra>",
+  };
+  Plotly.react("c-share", [trace], baseLayout({ margin: { l: 24, r: 24, t: 24, b: 24 }, legend: { orientation: "v", font: { color: css("--text-secondary") } } }), CONFIG);
+  drawTable(def, by, names, total);
+}
+function drawTable(def, by, names, total) {
+  const head = state.category ? "ジャンル" : "カテゴリ";
+  document.getElementById("t-table").textContent = `${MODE_NAME[state.mode]}の内訳（${state.period}）`;
+  const rows = names.map((n) => `<tr><td><span class="swatch" style="background:${def.color(n)}"></span>${esc(n)}</td>`
+    + `<td class="num">${yen(by[n])}</td><td class="num">${total ? ((by[n] / total) * 100).toFixed(1) : "0.0"}%</td></tr>`).join("");
+  document.getElementById("table").innerHTML =
+    `<thead><tr><th>${head}</th><th class="num">金額</th><th class="num">割合</th></tr></thead><tbody>${rows}</tbody>`
+    + `<tfoot><tr><th>合計</th><th class="num">${yen(total)}</th><th class="num">100%</th></tr></tfoot>`;
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---- 3. 年ごとの比較（月別の線） ----
+function drawYears() {
+  const rows = DATA.rows.filter((r) => r[1] === state.mode && r[4] !== "year" && (!state.category || r[2] === state.category));
+  const years = [...new Set(DATA.months.map((m) => m.slice(0, 4)))];
+  const by = sumBy(rows, (r) => r[0]);
+  const labels = Array.from({ length: 12 }, (_, i) => `${i + 1}月`);
+  const traces = years.map((y, i) => {
+    const months = Array.from({ length: 12 }, (_, k) => `${y}-${String(k + 1).padStart(2, "0")}`);
+    return {
+      type: "scatter", mode: "lines+markers", name: `${y}年`, x: labels,
+      // データの無い月（まだ来ていない月など）は線を切る
+      y: months.map((m) => (DATA.months.includes(m) ? by[m] || 0 : null)),
+      line: { color: slotColor(i), width: 2 }, marker: { size: 8, line: { color: css("--surface-1"), width: 2 } },
+      hovertemplate: `${y}年%{x}: %{y:,.0f}円<extra></extra>`,
+    };
+  });
+  const target = state.category ? `「${state.category}」` : MODE_NAME[state.mode];
+  document.getElementById("t-years").textContent = `${target}の年ごとの比較`;
+  Plotly.react("c-years", traces, baseLayout({ hovermode: "x unified" }), CONFIG);
+}
+
+// ---- 4. 収支（収入と支出の棒、差額の線） ----
+function drawBalance() {
+  const ps = periods();
+  const sum = (mode) => sumBy(DATA.rows.filter((r) => r[1] === mode && usable(r)), (r) => periodOf(r[0]));
+  const inc = sum("income");
+  const out = sum("payment");
+  const traces = [
+    { type: "bar", name: "収入", x: ps, y: ps.map((p) => inc[p] || 0), marker: { color: css("--s1") },
+      hovertemplate: "%{x}<br>収入: %{y:,.0f}円<extra></extra>" },
+    { type: "bar", name: "支出", x: ps, y: ps.map((p) => out[p] || 0), marker: { color: css("--s2") },
+      hovertemplate: "%{x}<br>支出: %{y:,.0f}円<extra></extra>" },
+    { type: "scatter", mode: "lines+markers", name: "差額（収入−支出）", x: ps, y: ps.map((p) => (inc[p] || 0) - (out[p] || 0)),
+      line: { color: css("--text-primary"), width: 2 }, marker: { size: 8, color: css("--text-primary"), line: { color: css("--surface-1"), width: 2 } },
+      hovertemplate: "%{x}<br>差額: %{y:,.0f}円<extra></extra>" },
+  ];
+  document.getElementById("s-balance").textContent =
+    (state.unit === "year" ? "年ごと" : "月ごと") + "。種別とカテゴリの選択は反映しない";
+  const layout = baseLayout({ barmode: "group", bargap: 0.3, bargroupgap: 0.08 });
+  Object.assign(layout.xaxis, periodTicks(ps));
+  layout.yaxis.rangemode = "normal";
+  Plotly.react("c-balance", traces, layout, CONFIG);
+}
+
+// ---- 操作部分 ----
+function fillSelects() {
+  const cat = document.getElementById("category");
+  const cats = DATA.categories[state.mode] || [];
+  if (!cats.includes(state.category)) state.category = "";
+  cat.innerHTML = `<option value="">すべて（カテゴリ別）</option>` + cats.map((c) => `<option>${esc(c)}</option>`).join("");
+  cat.value = state.category;
+  const per = document.getElementById("period");
+  const ps = periods().slice().reverse();
+  if (!ps.includes(state.period)) state.period = ps[0] || "";
+  per.innerHTML = ps.map((p) => `<option>${esc(p)}</option>`).join("");
+  per.value = state.period;
+}
+function drawAll() {
+  fillSelects();
+  drawTrend(); drawShare(); drawYears(); drawBalance();
+}
+function bindSeg(id, key) {
+  document.getElementById(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    state[key] = b.dataset.value;
+    document.querySelectorAll(`#${id} button`).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    if (key === "unit") state.period = "";
+    drawAll();
+  });
+}
+bindSeg("mode-seg", "mode");
+bindSeg("unit-seg", "unit");
+document.getElementById("category").addEventListener("change", (e) => { state.category = e.target.value; drawAll(); });
+document.getElementById("period").addEventListener("change", (e) => { state.period = e.target.value; drawShare(); });
+document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("nav.tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  document.getElementById("tab-analysis").hidden = b.dataset.tab !== "analysis";
+  document.getElementById("tab-log").hidden = b.dataset.tab !== "log";
+  if (b.dataset.tab === "analysis") drawAll();
+}));
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawAll);
+
+document.getElementById("meta").textContent =
+  `作成: ${DATA.generated_at.replace("T", " ")}　最後の同期: ${(DATA.last_sync || "なし").replace("T", " ")}　ツールの版: ${DATA.version}`;
+document.getElementById("note").textContent =
+  `集計から除いたもの: 振替 ${DATA.excluded.transfer} 件、Zaim の「集計の設定」が「常に含めない」の明細 ${DATA.excluded.calc_never} 件。`
+  + "「年ごとのみ含める」の明細は、単位が「年」のときだけ集計に入る。品目が複数ある明細は、品目ごとのジャンルで集計する。";
+if (DATA.months.length) drawAll();
+else document.getElementById("tab-analysis").innerHTML = '<div class="card placeholder">集計できる明細がありません。先に sync を実行してください。</div>';
+</script>
+</body>
+</html>

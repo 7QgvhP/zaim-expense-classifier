@@ -133,6 +133,21 @@ class BrowserClient:
             raise ZaimWebError(f"一覧の画面を取得できませんでした（{status}）")
         return parse_masters(html)
 
+    def fetch_receipt(self, money_id: int) -> dict:
+        """編集画面に埋め込まれた明細（品目ごとのジャンルと金額を含む）を返す。"""
+        csrf = self.page.locator('meta[name="csrf-token"]').first.get_attribute("content") or ""
+        status, html = page_fetch(
+            self.page,
+            f"https://zaim.net/money/{money_id}/edit",
+            {"X-Requested-With": "XMLHttpRequest", "X-CSRF-Token": csrf},
+        )
+        if status != 200:
+            raise ZaimWebError(f"明細 {money_id} の編集画面を取得できませんでした（{status}）")
+        receipt = find_js_value(html, "Receipt")
+        if not isinstance(receipt, dict):
+            raise ZaimWebError(f"明細 {money_id} の編集画面に、明細のデータが見つかりませんでした")
+        return receipt
+
     def fetch_month(self, month: str) -> list[dict]:
         status, text = page_fetch(self.page, f"{DETAILS_URL}?month={month}")
         if status != 200:

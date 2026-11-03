@@ -4,6 +4,7 @@ Zaim との通信は client に任せる（ブラウザ版は zaim_web.BrowserCl
 client は次の2つを持てばよいので、テストでは偽物に差し替えられる。
 - fetch_masters() -> dict: ジャンル・カテゴリ・口座・お店の履歴
 - fetch_month(month: "YYYYMM") -> list[dict]: その月の明細
+- fetch_receipt(money_id) -> dict: 編集画面の明細（品目ごとのジャンルと金額。品目が複数ある明細だけに使う）
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ SUSPICIOUS_RATIO = 0.5
 class Client(Protocol):
     def fetch_masters(self) -> dict[str, Any]: ...
     def fetch_month(self, month: str) -> list[dict]: ...
+    def fetch_receipt(self, money_id: int) -> dict: ...
 
 
 @dataclass
@@ -43,6 +45,7 @@ class MonthResult:
     restored: int = 0
     deleted: int = 0
     deletion_skipped: bool = False
+    receipts: int = 0         # 品目ごとの内訳を取得した明細
 
 
 @dataclass
@@ -55,7 +58,7 @@ class SyncResult:
         return sum(getattr(m, name) for m in self.months)
 
     def summary(self) -> dict[str, Any]:
-        keys = ("fetched", "ignored", "outside", "added", "updated", "unchanged", "restored", "deleted")
+        keys = ("fetched", "ignored", "outside", "added", "updated", "unchanged", "restored", "deleted", "receipts")
         return {
             "months": [m.month for m in self.months],
             **{k: self.total(k) for k in keys},
@@ -228,6 +231,30 @@ def mark_deleted(conn: sqlite3.Connection, run_id: int, result: MonthResult, see
     result.deleted = len(missing)
 
 
+def needs_items(conn: sqlite3.Connection, money_id: int, outcome: str, child_ids: str) -> bool:
+    """品目ごとの内訳を（取り直す）必要があるか。品目が複数で、新しい・変わった・未取得のとき。"""
+    if child_ids in ("[]", "", None):
+        return False
+    if outcome != "unchanged":
+        return True
+    return conn.execute("SELECT 1 FROM money_items WHERE money_id = ? LIMIT 1", (money_id,)).fetchone() is None
+
+
+def save_items(conn: sqlite3.Connection, money_id: int, receipt: dict) -> None:
+    """編集画面の明細から、品目ごとのジャンルと金額を保存する（その明細の分を入れ替える）。"""
+    items = receipt.get("items")
+    if not isinstance(items, list) or not items:
+        raise ValueError("品目が見つかりません")
+    at = now_text()
+    conn.execute("DELETE FROM money_items WHERE money_id = ?", (money_id,))
+    for it in items:
+        conn.execute(
+            "INSERT OR REPLACE INTO money_items (item_id, money_id, genre_id, amount, name, synced_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (it["id"], money_id, it.get("genre_id"), it.get("amount"), it.get("name"), at),
+        )
+
+
 # ---- 同期の本体 ----
 
 def sync(
@@ -251,6 +278,7 @@ def sync(
         save_masters(conn, client.fetch_masters())
         resolve = genre_resolver(conn)
         seen: set[int] = set()
+        item_targets: list[tuple[MonthResult, int]] = []
         for n, month in enumerate(months):
             if n:
                 wait()
@@ -265,13 +293,28 @@ def sync(
                 if not day.startswith(prefix):
                     mr.outside += 1
                 seen.add(item["id"])
-                outcome = upsert(conn, run_id, to_row(item, month, resolve))
+                row = to_row(item, month, resolve)
+                outcome = upsert(conn, run_id, row)
                 setattr(mr, outcome, getattr(mr, outcome) + 1)
+                if needs_items(conn, item["id"], outcome, row["child_ids"]):
+                    item_targets.append((mr, item["id"]))
+                elif row["child_ids"] == "[]":
+                    conn.execute("DELETE FROM money_items WHERE money_id = ?", (item["id"],))
             result.months.append(mr)
             log(f"{prefix}: 取得 {mr.fetched} 件（追加 {mr.added}、更新 {mr.updated}、"
                 f"変化なし {mr.unchanged}、復活 {mr.restored}、対象外 {mr.ignored}）")
             if mr.outside:
                 result.warnings.append(f"{month}: 指定した月の外の日付の明細が {mr.outside} 件ありました")
+        if item_targets:
+            log(f"品目が複数ある明細の内訳を取得します（{len(item_targets)} 件）")
+        for mr, money_id in item_targets:
+            wait()
+            try:
+                save_items(conn, money_id, client.fetch_receipt(money_id))
+                mr.receipts += 1
+            except Exception as e:
+                # 1件の失敗で同期全体を止めない（レポートでは、代表のジャンルで集計される）
+                result.warnings.append(f"明細 {money_id} の品目の内訳を取得できませんでした（{type(e).__name__}）")
         for mr in result.months:
             mark_deleted(conn, run_id, mr, seen, result.warnings)
         conn.commit()
