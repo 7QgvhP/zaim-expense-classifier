@@ -209,6 +209,25 @@ class CompareCsvTest(unittest.TestCase):
         self.assertEqual(mismatches, 1)
         self.assertNotIn("300000", "\n".join(lines))  # 金額そのものは出さない
 
+    def test_複数品目は品目の数で数え残高調整は比べない(self):
+        from tools.compare_csv import compare, db_totals
+
+        tmp = tempfile.TemporaryDirectory()
+        conn = connect(Path(tmp.name) / "t.db")
+        client = FakeClient({"202501": [
+            {**item(1, "2025-01-05", amount=900), "child_ids": [11, 12]},  # 3品目のレシート
+            item(2, "2025-01-06", amount=100),
+        ]})
+        sync(conn, client, ["202501"], "test", START, log=lambda s: None)
+        db_t = db_totals(conn, "2025-01-01", "2025-01-31")
+        conn.close()
+        tmp.cleanup()
+        self.assertEqual(db_t, {("2025-01", "payment"): [4, 1000]})
+        csv_t = {("2025-01", "payment"): [4, 1000], ("2025-01", "balance"): [3, 50]}
+        lines, mismatches = compare(csv_t, db_t)
+        self.assertEqual(mismatches, 0)
+        self.assertIn("balance 3 件", lines[-1])
+
 
 if __name__ == "__main__":
     unittest.main()
