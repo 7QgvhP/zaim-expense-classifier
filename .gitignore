@@ -16,6 +16,8 @@ __pycache__/
 
 # 生成物
 output/
+# ルールの下書き（rules draft で作る。確かめて rules.yaml に写す）
+rules/rules.draft.yaml
 
 # エディタ・OS
 .vscode/

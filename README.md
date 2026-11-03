@@ -2,8 +2,8 @@
 
 Zaim の入出金データを取得して、カテゴリ別にグラフ化し、支出をルールと Claude で自動分類するツールです（自分の Windows PC 上だけで使う）。
 
-- バージョン: 1.6.0（`zaim_tool/__init__.py` の `__version__`）
-- 現在の段階: **フェーズ2（HTML レポート）**。Zaim の明細を取得して DB に保存し、分析用の HTML レポートを作れます。
+- バージョン: 1.7.0（`zaim_tool/__init__.py` の `__version__`）
+- 現在の段階: **フェーズ3（分類）の段階 3a**。Zaim の明細の取得と DB 保存、HTML レポートに加えて、支出をルールで分類した結果を、Zaim に書き込まずに確かめられます。
 
 ## セットアップ
 
@@ -56,6 +56,24 @@ python -m zaim_tool report --open   # output/report.html を作り、ブラウ�
   - 品目が複数ある明細は、品目ごとのジャンルと金額で集計します。
   - 削除の印が付いた明細は入れません。
 - **レポートには家計のデータが入っています。** 人に送ったり、公開したりしないでください（`output/` はコミットされません）。
+
+## 分類（フェーズ3）
+
+支出のジャンルを、ルール（`rules/rules.yaml`）と Claude で決め、Zaim に書き込みます。いまは**段階 3a**で、ルールでの判定を、Zaim に書き込まずに確かめるところまでできます（Claude での判定は 3b、書き込みと `undo` は 3c で加えます）。
+
+```powershell
+python -m zaim_tool rules genres                  # Zaim のカテゴリとジャンルの一覧
+python -m zaim_tool rules draft                   # お店の履歴から、ルールの下書き（rules/rules.draft.yaml）を作る
+python -m zaim_tool rules check                   # ルールの誤りと、当てはまる支出の数を確かめる
+python -m zaim_tool classify --dry-run            # 週次: 「未分類」「その他」の支出を判定する（書き込まない）
+python -m zaim_tool classify --mode full --dry-run  # 全件チェック: すべての支出を判定する（書き込まない）
+```
+
+- 対象は支出だけです。削除の印が付いた明細と、品目が複数ある明細は対象にしません。
+- ルールの書き方は `rules/rules.yaml` の先頭に書いてあります。お店・品目・メモ・口座の文字（含む・等しい・正規表現）と、金額（以上・以下）で条件を書き、`priority` の小さいものから当てはめます。
+- `rules draft` は、同じジャンルを3回以上・8割以上使ったお店を、「このお店はこのジャンル」というルールの下書きにします。下書きは Git に入れません。確かめて、使うものだけを `rules.yaml` に写してください。
+- `rules/guidelines.md` には、ルールにしにくい分類の方針を文章で書きます（段階 3b から、Claude が読みます）。
+- `classify --dry-run` の結果の一覧は `data/classify/` に CSV で保存されます。家計のデータが入っているので、共有しないでください。
 
 ### CSV と照らし合わせる
 
@@ -148,6 +166,7 @@ python -m unittest discover -s tests -t .
 | 場所 | 内容 |
 |---|---|
 | `zaim_tool/` | 本体のパッケージ（設定の読み込み、ブラウザ操作の共通部品、CSV の集計、HTML の伏せ字処理、通信の構造の取り出し、Zaim の画面のデータの読み取り、DB、同期、レポート） |
+| `rules/` | 分類のルール（`rules.yaml`）と方針（`guidelines.md`） |
 | `tools/` | フェーズ0の検証スクリプトと、CSV との照合 |
 | `tests/` | テスト |
 | `data/` | 取得データ・ログイン状態（コミットされない） |
@@ -156,7 +175,7 @@ python -m unittest discover -s tests -t .
 
 0. 実現性の検証（完了）
 1. データ取得と DB 保存（`sync`。ブラウザ操作で取得する）（完了）
-2. HTML レポート（`report`） ← いまここ
-3. 分類機能（ルール＋Claude、分類ログ、`--dry-run`、`undo`）
+2. HTML レポート（`report`）（完了）
+3. 分類機能（ルール＋Claude、分類ログ、`--dry-run`、`undo`） ← いまここ（3a: ルールでの判定と dry-run）
 4. 週次の自動実行と通知
 5. 全件チェックモード

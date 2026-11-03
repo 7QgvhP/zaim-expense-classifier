@@ -1,0 +1,21 @@
+# 分類のルール（支出のジャンルを決める）。上から順ではなく、priority の小さい順に当てはめる。
+#
+# 書き方:
+#   - id: r001                          # ルールの名前（重複しないこと）
+#     match: { field: store, contains: "セブン-イレブン" }
+#     category: 食費                    # Zaim のカテゴリ名（python -m zaim_tool rules genres で一覧を表示）
+#     subcategory: コンビニ             # Zaim のジャンル名
+#     priority: 10                      # 小さいほど先に当てはめる（省略時は 100。同じなら書いた順）
+#
+# match の条件:
+#   field: store（お店）/ item（品目）/ memo（メモ）/ account（支払元の口座）/ amount（金額）
+#   文字: contains（含む）/ equals（等しい）/ regex（正規表現）。全角・半角、大文字・小文字の違いは無視する
+#   金額: min（以上）/ max（以下）
+#   複数の条件を、すべて満たすときだけ当てはめるには、リストで書く:
+#     match:
+#       - { field: store, contains: "Amazon" }
+#       - { field: amount, max: 1000 }
+#
+# 書いたら python -m zaim_tool rules check で、誤りと、当てはまる明細の数を確かめる。
+
+[]
