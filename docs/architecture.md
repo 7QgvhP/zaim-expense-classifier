@@ -1,0 +1,99 @@
+# 設計
+
+## 全体構成
+
+```mermaid
+flowchart LR
+    CLI[cli.py<br/>python -m zaim_tool] --> S[sync.py]
+    CLI --> R[report.py]
+    CLI --> C[classify.py]
+    CLI --> RU[rules.py]
+    S --> B[browser.py<br/>ログイン・ログイン状態]
+    S --> W[zaim_web.py<br/>画面のデータの読み取り]
+    B --> Z[(Zaim の Web 画面<br/>Playwright)]
+    W --> Z
+    S --> DB[(data/zaim.db<br/>SQLite)]
+    R --> DB
+    R --> H[output/report.html<br/>plotly]
+    C --> DB
+    C --> RU
+    C --> A[ai_judge.py] --> CL[(Claude API)]
+```
+
+## ディレクトリ構成と各モジュールの責務
+
+| パス | 責務 |
+|---|---|
+| `zaim_tool/cli.py` | コマンドの入口（`sync`、`report`、`classify`、`rules`） |
+| `zaim_tool/config.py` | `.env` の読み込みと、フォルダの場所・同期の範囲の定義 |
+| `zaim_tool/browser.py` | くふうID でのログインと、ログイン状態（`data/session/state.json`）の保存・再利用 |
+| `zaim_tool/zaim_web.py` | Zaim の画面が裏でやり取りするデータの読み取りと比較。調査で分かった通信の一覧もここに書いてある |
+| `zaim_tool/sync.py` | 同期の本体（月ごとの取得、追加・更新・削除の印、品目ごとの取得、履歴） |
+| `zaim_tool/db.py` | DB の表の定義と版の管理 |
+| `zaim_tool/report.py`、`report_template.html` | レポートの集計と HTML の生成（グラフは plotly.js。色は役割ごとの CSS 変数で定義し、ダークモードにも対応） |
+| `zaim_tool/rules.py` | 分類のルールの読み込みと当てはめ |
+| `zaim_tool/classify.py` | 分類の本体と、ルールの下書き |
+| `zaim_tool/ai_judge.py` | Claude での判定（プロンプト・答えの形・費用） |
+| `zaim_tool/csv_inspect.py`、`html_mask.py`、`structure.py` | 検証用の部品（CSV の集計、画面の HTML の伏せ字、通信の中身から項目名と型だけを取り出す処理） |
+| `tools/` | フェーズ0の検証スクリプトと、CSV との照合 |
+| `rules/` | 分類のルールと方針 |
+| `tests/` | unittest によるテスト |
+
+## Zaim とのやり取り
+
+すべてブラウザ操作（Playwright）で行う（[ADR 0002](adr/0002-browser-automation-instead-of-api.md)）。フェーズ0の調査で分かった通信（`zaim_web.py` より）:
+
+- 明細一覧: `GET /money/details?month=YYYYMM`（JSON。`items` に明細 ID 付きの明細が入る）
+- 一覧の画面（`/money`）のスクリプトに、ジャンル・口座・お店の履歴が埋め込まれている
+- 編集画面: `GET /money/<明細ID>/edit`（HTML。スクリプトに明細の元の値が埋め込まれている）
+- 保存: 編集画面のフォームから `POST /receipts/<ID>`（`_method=PUT`。認証の値は `x-csrf-token` ヘッダー）
+
+## データの流れ
+
+### 同期
+1. 保存したログイン状態でブラウザを開く（使えなければ、もう一度ログインする）。
+2. 月ごとに、明細一覧の JSON を取得する（3秒間隔）。
+3. 明細 ID ごとに DB と比べ、追加・更新・削除の印を付け、変わった項目を `money_events` に記録する。
+4. 品目が複数ある明細は、編集画面から品目ごとのジャンルと金額を取得する。
+5. 途中で失敗したら、DB の明細は変えず、`runs` に失敗を記録する。
+
+### 分類（`--dry-run`）
+```mermaid
+sequenceDiagram
+    participant C as classify.py
+    participant RU as rules.py
+    participant A as ai_judge.py
+    participant DB as zaim.db
+    C->>DB: 対象の支出を読む（weekly / full）
+    C->>RU: ルールを priority の順に当てはめる
+    C->>DB: 前回の判定（judgments）のうち、前提が同じものを使い回す
+    C->>A: 残りを20件ずつ判定（費用を見積もり、必要なら確認）
+    A-->>C: ジャンル・自信度・理由
+    C->>DB: 判定と費用を記録
+    C->>C: 結果を data/classify/ に CSV で保存
+```
+
+## DB の構成
+
+`data/zaim.db`（SQLite。DB の版は 3）。
+
+| 表 | 内容 |
+|---|---|
+| `runs` | 実行の履歴（`sync` / `classify` / `undo`、状態、結果の要約） |
+| `money` | 明細（明細 ID ごと。`deleted_at` で削除の印） |
+| `money_items` | 品目が複数ある明細の、品目ごとのジャンルと金額 |
+| `money_events` | 明細の追加・更新・削除・復活の履歴（変わった項目の前後の値） |
+| `categories`、`genres`、`accounts`、`places` | Zaim のカテゴリ・ジャンル・口座・お店の履歴 |
+| `judgments` | Claude の判定（ジャンル、自信度、状態、判定の前提） |
+| `changes` | Zaim への書き換えの記録（書き換える前の明細の全体、状態） |
+
+## 外部依存
+
+| 依存 | 用途 |
+|---|---|
+| Playwright（Chromium） | Zaim の Web 画面の操作 |
+| plotly | レポートのグラフ（HTML に埋め込む。[ADR 0005](adr/0005-single-file-html-report.md)） |
+| PyYAML | ルールの読み込み |
+| anthropic | Claude API（分類） |
+| python-dotenv | `.env` の読み込み |
+| SQLite（標準ライブラリ） | 明細の蓄積（[ADR 0003](adr/0003-sqlite-with-change-history.md)） |

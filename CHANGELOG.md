@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [1.8.1] - 2026-11-15
+
+### 変更
+
+- ドキュメントを、全プロジェクト共通のドキュメント標準に沿って整備した。README を入口として短くし、仕様（`docs/spec.md`）、使用方法（`docs/usage.md`）、設計（`docs/architecture.md`）、開発（`docs/development.md`）、設定（`docs/configuration.md`）、設計判断記録（`docs/adr/`）に分けた。`CLAUDE.md` に、ドキュメントの更新ルールを加えた
+
+ツールの動作に変更はない。
+
 ## [1.8.0] - 2026-11-04
 
 ### 追加
