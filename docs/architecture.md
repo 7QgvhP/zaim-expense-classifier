@@ -41,7 +41,7 @@ flowchart LR
 
 ## Zaim とのやり取り
 
-すべてブラウザ操作（Playwright）で行う（[ADR 0002](adr/0002-browser-automation-instead-of-api.md)）。フェーズ0の調査で分かった通信（`zaim_web.py` より）:
+すべてブラウザ操作（Playwright）で行う（[ADR 0002](adr/0002-browser-automation-instead-of-api.md)）。使っている通信（`zaim_web.py`）:
 
 - 明細一覧: `GET /money/details?month=YYYYMM`（JSON。`items` に明細 ID 付きの明細が入る）
 - 一覧の画面（`/money`）のスクリプトに、ジャンル・口座・お店の履歴が埋め込まれている

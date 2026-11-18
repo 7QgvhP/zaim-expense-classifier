@@ -1,8 +1,5 @@
 # 使用方法
 
-以下のコマンドは 2026-11-15 に実行して動作を確認した: `python -m zaim_tool --version`、`--help`、テスト。
-それ以外（`sync`、`report`、`classify`、`rules`、`tools.*`）は、Zaim の実アカウントへの接続、実際の家計データの読み書き、Claude API の課金があるため実行しておらず「未検証」としている。
-
 コマンドは PowerShell で、リポジトリのフォルダから実行する。仮想環境を有効にしない場合は、`python` を `.venv\Scripts\python` に読み替える。
 
 ## 前提条件
@@ -25,7 +22,7 @@ Copy-Item .env.example .env
 
 ## 基本的な使い方
 
-### 明細を同期する（未検証）
+### 明細を同期する
 
 ```powershell
 python -m zaim_tool sync --all            # 初回: 2025-01 から今月まで
@@ -35,7 +32,7 @@ python -m zaim_tool sync --from 2026-04   # 指定した月から今月まで
 
 v1.6.0 より前に同期した DB では、`sync --all` をもう一度実行すると、品目が複数ある明細の品目ごとのジャンルと金額を取得する。
 
-### レポートを見る（未検証）
+### レポートを見る
 
 ```powershell
 python -m zaim_tool report --open   # output/report.html を作り、ブラウザで開く
@@ -43,7 +40,7 @@ python -m zaim_tool report --open   # output/report.html を作り、ブラウ�
 
 レポートには家計のデータが入っている。人に送ったり、公開したりしない。
 
-### 支出を分類する（未検証）
+### 支出を分類する
 
 ```powershell
 python -m zaim_tool rules genres                    # Zaim のカテゴリとジャンルの一覧
@@ -60,7 +57,7 @@ python -m zaim_tool classify --dry-run --no-ai      # Claude を使わず、ル�
 
 ## ユースケース別の手順
 
-### 同期の結果を、Zaim の CSV と照らし合わせる（未検証）
+### 同期の結果を、Zaim の CSV と照らし合わせる
 
 初回の同期の後に、Zaim から書き出した CSV（`python -m tools.check_csv` で取得したもの）と、月ごと・種別ごとに、件数と金額の合計を比べる。
 
@@ -74,7 +71,7 @@ python -m tools.compare_csv
 
 ### フェーズ0の検証手順
 
-Zaim API は 2026-12-07 に提供が終わる（[お知らせ](https://content.zaim.net/notices/show/2280)）。このツールはブラウザ操作だけで Zaim からデータを取得し、カテゴリを書き換える。フェーズ0では、それができるかを確かめた。以下は、その検証スクリプトの手順（すべて未検証）。
+Zaim API は 2026-12-07 に提供が終わる（[お知らせ](https://content.zaim.net/notices/show/2280)）。このツールはブラウザ操作だけで Zaim からデータを取得し、カテゴリを書き換える。フェーズ0では、それができるかを確かめた。以下は、その検証スクリプトの手順。
 
 1. **自動ログインを確かめる**: `python -m tools.check_login`。`.env` のメール・パスワードで、くふうID の画面からログインを試す。CAPTCHA や追加認証が出たら表示し、手動でのログインに切り替えられる。ログイン状態は `data/session/state.json` に保存され、再利用できるかも確かめる。自分の手でログインする場合は `--manual`。以降のスクリプトは、保存したログイン状態を使う。
 2. **CSV を書き出せるかを確かめる**: `python -m tools.check_csv`。画面から CSV のダウンロードの入口を探して試す。見つからない場合は、開いたブラウザで自分でダウンロードすれば受け取る（最初から手で行う場合は `--manual`）。CSV の列、件数、支払元ごとの件数を表示する。自動取得の口座（銀行・クレカ）の明細と、明細 ID の列があるかを確認する。

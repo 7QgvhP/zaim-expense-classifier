@@ -19,7 +19,7 @@ python -m playwright install chromium
 .venv\Scripts\python -m unittest discover -s tests -t .
 ```
 
-標準の unittest。2026-11-15 の確認時は 59 件すべて成功した。外部（Zaim、Claude API）には接続しない。
+標準の unittest。外部（Zaim、Claude API）には接続しない。
 
 実データを使う確認（`sync`、`report`、`classify` など）は、利用者が手元で実行して、結果を共有する。レポートの表示の確認は、架空のデータで作った見本で行う。
 
