@@ -53,7 +53,7 @@ python -m zaim_tool classify --dry-run --no-ai      # Claude を使わず、ル�
 
 - `rules draft` の下書き（`rules/rules.draft.yaml`）は Git に入れない。確かめて、使うものだけを `rules/rules.yaml` に写す。
 - ルールにしにくい分類の方針は、`rules/guidelines.md` に文章で書く（Claude が判定のときに読む）。
-- 結果の一覧（`data/classify/` の CSV）は家計のデータを含むので、共有しない。
+- 結果の一覧（`data/classify/` の CSV）は家計のデータを含むので、Git に入れない。開発で Claude が読むのは構わない（範囲は `CLAUDE.md`）。
 
 ## ユースケース別の手順
 

@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## [1.9.1] - 2026-12-10
+
+### 変更
+
+- 開発での実際の家計データの扱いを変えた（`CLAUDE.md`）。Zaim に接続せず費用もかからないコマンド（`report`、`rules`、`classify --dry-run --no-ai`）は Claude が実行してよく、分類の結果の CSV（`data/classify/`）は Claude が直接読んでよい。Zaim に接続するもの、Zaim への書き込み、Claude API を使う分類は、これまでどおり利用者が実行する。`.env` とログイン状態のファイルは読まない
+- `docs/development.md` と `docs/usage.md` の記述を、これに合わせた
+
+ツールの動作に変更はない。
+
 ## [1.9.0] - 2026-12-09
 
 ### 変更

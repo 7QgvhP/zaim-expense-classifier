@@ -19,7 +19,10 @@ Zaim の入出金データを取得して分析用の HTML を作り、支出を
 .venv\Scripts\python -m zaim_tool --help                  # コマンドの一覧
 ```
 - ビルド: なし。lint: なし。
-- `sync`、`tools.*` は Zaim の実アカウントに接続する。`report`、`rules`、`classify` は実際の家計データを読む。Claude はこれらを実行せず、利用者が実行して結果を共有する。
+- 実際の家計データの扱い（利用者が 2026-12-10 に決めた範囲）:
+  - Claude が実行してよい（Zaim に接続せず、費用もかからない）: `report`、`rules check`、`rules draft`、`rules genres`、`classify --dry-run --no-ai`。
+  - Claude が直接読んでよい: 分類の結果の CSV（`data/classify/`）と、上のコマンドの出力。
+  - 利用者が実行する: `sync`、`tools.*`（Zaim の実アカウントにログインする）、Zaim への書き込みと取り消し、Claude API を使う分類（`--no-ai` の無い `classify`。費用がかかる）。
 - ※ 自動対応でコマンドを実行するには、dev-hub の `tools\claude-auto\config.ps1` の `$ExtraTools` で許可が必要。
 
 ## コーディング規約
@@ -44,7 +47,8 @@ GitHub Releases は作らない（配布物がないため、タグだけでリ�
 - バージョンを上げるとき → `CHANGELOG.md` に新しいバージョンの節（`## [X.Y.Z] - YYYY-MM-DD`）を追加し、「バージョンの記録場所」のファイルをすべて同じコミットで更新する
 
 ## 注意事項
-- `.env`（Zaim のパスワード、Claude の API キー）、`data/`（家計データ、DB、ログイン状態）、`output/`（レポート）は、コミット・出力・共有しない。
+- `.env`（Zaim のパスワード、Claude の API キー）と、ログイン状態のファイル（`data/` の中）は、読まない・出力しない・共有しない。
+- `data/`（家計データ、DB、ログイン状態）と `output/`（レポート）は、コミットしない。家計データを Claude が読むのは、上の「実際の家計データの扱い」の範囲だけとする。
 - Claude は実データのレポートを開かない。表示の確認は、架空のデータで作った見本で行う。
 - Zaim への書き込みは、必ず変更前の状態を保存してから行う。
 - Zaim とのやり取りは、すべてブラウザ操作（Playwright）で行う。Zaim API は 2026-12-07 に提供が終わるため使わない（[ADR 0002](docs/adr/0002-browser-automation-instead-of-api.md)）。

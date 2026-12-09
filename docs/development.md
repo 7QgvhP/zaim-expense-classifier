@@ -21,7 +21,7 @@ python -m playwright install chromium
 
 標準の unittest。外部（Zaim、Claude API）には接続しない。
 
-実データを使う確認（`sync`、`report`、`classify` など）は、利用者が手元で実行して、結果を共有する。レポートの表示の確認は、架空のデータで作った見本で行う。
+実データを使う確認のうち、Zaim に接続するもの（`sync`、`tools.*`、書き込み）と費用がかかるもの（Claude API を使う分類）は、利用者が手元で実行する。Zaim に接続しない確認（`report`、`rules`、`classify --dry-run --no-ai`）と、分類の結果の CSV の読み取りは、Claude が行ってよい（範囲は `CLAUDE.md`）。レポートの表示の確認は、架空のデータで作った見本で行う。
 
 ## lint / フォーマット
 
