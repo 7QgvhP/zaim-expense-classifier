@@ -7,7 +7,7 @@
 いまは dry-run（書き込まずに結果を出す）だけ。Zaim への書き込みと undo は段階 3c で加える。
 
 対象:
-- weekly: ジャンルが「未分類」「その他」の支出（既存のジャンルは変えない）
+- weekly: ジャンルが「未分類」と「その他 / その他」の支出（各カテゴリの「その他」は、選んで付けたものとして変えない）
 - full: すべての支出（手動の全件チェック用）
 どちらも、削除の印が付いた明細と、品目が複数ある明細は対象にしない。
 
@@ -34,7 +34,12 @@ from zaim_tool.rules import Rule, first_match, genre_lookup, normalize
 
 CLASSIFY_DIR = DATA_DIR / "classify"
 # 週次で分類し直すジャンル（まだ分類されていないとみなすもの）
-UNSORTED_LABELS = ("未分類", "その他")
+# 「未分類」はカテゴリによらない。「その他」は、カテゴリも「その他」のものだけ
+# （「住宅 / その他」などは、利用者が選んで付けたものとして扱う）
+UNSORTED_LABEL = "未分類"
+CATCHALL_GENRE = ("その他", "その他")
+UNSORTED_SQL = "(genre_label = ? OR (category_name = ? AND genre_label = ?))"
+UNSORTED_PARAMS = (UNSORTED_LABEL, *CATCHALL_GENRE)
 MODES = ("weekly", "full")
 # Claude に渡す、同じお店の過去のジャンルの数
 HISTORY_TOP = 3
@@ -87,8 +92,8 @@ def select_targets(conn: sqlite3.Connection, mode: str, start: str) -> list[dict
     )
     params: list[Any] = [start]
     if mode == "weekly":
-        sql += f" AND genre_label IN ({', '.join('?' for _ in UNSORTED_LABELS)})"
-        params += list(UNSORTED_LABELS)
+        sql += f" AND {UNSORTED_SQL}"
+        params += list(UNSORTED_PARAMS)
     return [dict(r) for r in conn.execute(sql + " ORDER BY date, id", params)]
 
 
@@ -125,12 +130,12 @@ def basis_of(rules_text: str, guidelines: str, row: dict[str, Any]) -> str:
 
 
 def place_history(conn: sqlite3.Connection) -> dict[str, Counter]:
-    """お店（整えた名前）ごとの、過去に使ったジャンルの回数（「未分類」「その他」は除く）。"""
+    """お店（整えた名前）ごとの、過去に使ったジャンルの回数（「未分類」と「その他 / その他」は除く）。"""
     hist: dict[str, Counter] = defaultdict(Counter)
     for r in conn.execute(
         "SELECT place, genre_id FROM money WHERE mode = 'payment' AND deleted_at IS NULL"
-        f" AND genre_id IS NOT NULL AND genre_label NOT IN ({', '.join('?' for _ in UNSORTED_LABELS)})",
-        UNSORTED_LABELS,
+        f" AND genre_id IS NOT NULL AND NOT {UNSORTED_SQL}",
+        UNSORTED_PARAMS,
     ):
         if r["place"]:
             hist[normalize(r["place"])][r["genre_id"]] += 1
@@ -318,7 +323,7 @@ def draft_rules(conn: sqlite3.Connection, existing: list[Rule]) -> tuple[str, in
 
     そのお店で、同じジャンルが DRAFT_MIN_COUNT 回以上、かつ DRAFT_MIN_SHARE 以上の割合で
     使われていれば、「このお店はこのジャンル」というルールにする。
-    すでにあるルールで判定できるお店と、「未分類」「その他」のジャンルは除く。
+    すでにあるルールで判定できるお店と、「未分類」「その他 / その他」のジャンルは除く。
     """
     names = {gid: key for key, gid in genre_lookup(conn).items()}
     stores: dict[str, Counter] = defaultdict(Counter)
@@ -336,7 +341,7 @@ def draft_rules(conn: sqlite3.Connection, existing: list[Rule]) -> tuple[str, in
         total = sum(genres.values())
         gid, n = genres.most_common(1)[0]
         category, label = names[gid]
-        if n < DRAFT_MIN_COUNT or n / total < DRAFT_MIN_SHARE or label in UNSORTED_LABELS:
+        if n < DRAFT_MIN_COUNT or n / total < DRAFT_MIN_SHARE or label == UNSORTED_LABEL or (category, label) == CATCHALL_GENRE:
             continue
         if first_match(existing, {"place": store}) is not None:
             continue

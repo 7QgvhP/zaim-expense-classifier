@@ -97,8 +97,8 @@ class ApplyAiTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.conn = connect(Path(self.tmp.name) / "t.db")
         self.client = FakeClient({"202501": [
-            item(1, "2025-01-05", label="その他", place="コンビニA"),
-            item(2, "2025-01-06", label="その他", place="謎の店"),
+            item(1, "2025-01-05", label="その他", category="その他", place="コンビニA"),
+            item(2, "2025-01-06", label="その他", category="その他", place="謎の店"),
             item(3, "2025-01-07", label="食料品", place="コンビニA"),  # 過去の分類の例（週次の対象ではない）
             item(4, "2025-01-08", label="食料品", place="コンビニA"),
         ]})
@@ -143,7 +143,7 @@ class ApplyAiTest(unittest.TestCase):
         self.run_dry(judge, rules_text="- id: new")  # ルールが変わった
         self.assertEqual(len(fake.calls), 3)
         # 人が Zaim で明細を直した（明細の更新日時が変わった）ものだけ、判定し直す
-        self.client.months["202501"][1] = item(2, "2025-01-06", label="その他", place="謎の店", amount=999)
+        self.client.months["202501"][1] = item(2, "2025-01-06", label="その他", category="その他", place="謎の店", amount=999)
         sync(self.conn, self.client, ["202501"], "test", START, log=lambda s: None)
         self.run_dry(judge, rules_text="- id: new")
         self.assertEqual(len(fake.calls), 4)

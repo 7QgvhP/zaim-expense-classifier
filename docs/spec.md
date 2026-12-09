@@ -57,7 +57,7 @@ DB から、1つの HTML ファイル（`output/report.html`）を作る。Zaim 
 支出のジャンルを、ルール（`rules/rules.yaml`）で決め、決まらなかったものを Claude で判定する（[ADR 0004](adr/0004-rules-then-claude.md)）。いまは `--dry-run` のみ（Zaim に書き込まない）。
 
 - 対象は支出だけ。削除の印が付いた明細と、品目が複数ある明細は対象にしない。
-  - `--mode weekly`（既定）: ジャンルが「未分類」「その他」の支出。
+  - `--mode weekly`（既定）: ジャンルが「未分類」と「その他 / その他」の支出。各カテゴリの「その他」（「住宅 / その他」など）は、利用者が選んで付けたものとして対象にしない。
   - `--mode full`: すべての支出（全件チェック）。
 - ルールは、`priority` の小さいものから当てはめる（書き方は [configuration.md](configuration.md#rulesrulesyaml)）。
 - Claude での判定:

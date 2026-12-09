@@ -46,7 +46,7 @@ python -m zaim_tool report --open   # output/report.html を作り、ブラウ�
 python -m zaim_tool rules genres                    # Zaim のカテゴリとジャンルの一覧
 python -m zaim_tool rules draft                     # お店の履歴から、ルールの下書きを作る
 python -m zaim_tool rules check                     # ルールの誤りと、当てはまる支出の数
-python -m zaim_tool classify --dry-run              # 週次: 「未分類」「その他」の支出を判定（書き込まない）
+python -m zaim_tool classify --dry-run              # 週次: 「未分類」「その他 / その他」の支出を判定（書き込まない）
 python -m zaim_tool classify --mode full --dry-run  # 全件チェック（書き込まない）
 python -m zaim_tool classify --dry-run --no-ai      # Claude を使わず、ルールだけで判定
 ```

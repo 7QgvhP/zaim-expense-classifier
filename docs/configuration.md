@@ -47,7 +47,7 @@
 | `sync` | `--headless` | ブラウザの画面を表示しない | フラグ | オフ | いいえ |
 | `report` | `--open` | 作った後に、ブラウザで開く | フラグ | オフ | いいえ |
 | `report` | `--output PATH` | 出力先 | パス | `output/report.html` | いいえ |
-| `classify` | `--mode` | `weekly`（「未分類」「その他」だけ）または `full`（すべての支出） | 文字列 | `weekly` | いいえ |
+| `classify` | `--mode` | `weekly`（「未分類」「その他 / その他」だけ）または `full`（すべての支出） | 文字列 | `weekly` | いいえ |
 | `classify` | `--dry-run` | Zaim に書き込まず、判定の結果だけを出す（いまはこれのみ動作） | フラグ | オフ | いまは、はい（付けないと「Zaim への書き込みは、まだ使えません」と表示して終了する） |
 | `classify` | `--no-ai` | Claude を使わず、ルールだけで判定する | フラグ | オフ | いいえ |
 | `classify` | `--rejudge` | 前回の Claude の判定を使い回さず、判定し直す | フラグ | オフ | いいえ |
@@ -67,6 +67,6 @@
 | `CONFIDENCE_THRESHOLD` | `zaim_tool/ai_judge.py` | これ未満は確認待ち | `0.7` |
 | `MONTHLY_BUDGET_JPY` | `zaim_tool/ai_judge.py` | 月の費用の目安（円） | `300` |
 | `USD_JPY` | `zaim_tool/ai_judge.py` | 費用を円で示すための換算 | `155` |
-| `UNSORTED_LABELS` | `zaim_tool/classify.py` | 週次で対象にするジャンル | `("未分類", "その他")` |
+| `UNSORTED_LABEL` / `CATCHALL_GENRE` | `zaim_tool/classify.py` | 週次で対象にするジャンル（「未分類」はカテゴリによらない） | `"未分類"` / `("その他", "その他")` |
 | `DRAFT_MIN_COUNT` / `DRAFT_MIN_SHARE` | `zaim_tool/classify.py` | ルールの下書きにする条件 | `3` / `0.8` |
 | `SUSPICIOUS_MIN` / `SUSPICIOUS_RATIO` | `zaim_tool/sync.py` | 削除の印を付けない条件（件数・割合） | `5` / `0.5` |

@@ -72,21 +72,27 @@ class ClassifyTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.conn = connect(Path(self.tmp.name) / "t.db")
-        masters = {**MASTERS, "places": [
+        masters = {**MASTERS, "genres": MASTERS["genres"] + [
+            {"id": 999, "label": "その他", "code": "9999", "category_id": 99},
+            {"id": 298, "label": "その他", "code": "0298", "category_id": 2},  # 日用雑貨 / その他
+        ], "payment_categories": MASTERS["payment_categories"] + [{"id": 99, "name": "その他"}], "places": [
             {"mode": "payment", "label": "スーパーA", "genre_id": 101, "category_id": 1, "place_uid": "", "count": 9},
             {"mode": "payment", "label": "スーパーA", "genre_id": 201, "category_id": 2, "place_uid": "", "count": 1},
             {"mode": "payment", "label": "雑貨店", "genre_id": 201, "category_id": 2, "place_uid": "", "count": 2},  # 回数が少ない
             {"mode": "payment", "label": "なんでも屋", "genre_id": 101, "category_id": 1, "place_uid": "", "count": 3},
             {"mode": "payment", "label": "なんでも屋", "genre_id": 201, "category_id": 2, "place_uid": "", "count": 3},  # 割合が低い
-            {"mode": "payment", "label": "謎の店", "genre_id": 199, "category_id": 1, "place_uid": "", "count": 5},  # その他
+            {"mode": "payment", "label": "謎の店", "genre_id": 999, "category_id": 99, "place_uid": "", "count": 5},  # その他 / その他
+            {"mode": "payment", "label": "雑貨屋B", "genre_id": 298, "category_id": 2, "place_uid": "", "count": 4},  # 日用雑貨 / その他（選んで付けたもの）
         ]}
         client = FakeClient({"202501": [
-            item(1, "2025-01-05", label="その他", place="スーパーA"),
-            item(2, "2025-01-06", label="その他", place="薬局"),
+            item(1, "2025-01-05", label="その他", category="その他", place="スーパーA"),
+            item(2, "2025-01-06", label="その他", category="その他", place="薬局"),
             item(3, "2025-01-07", place="スーパーA"),                               # 食料品（未分類ではない）
             item(4, "2025-01-08", label="消耗品", category="日用雑貨", place="スーパーA"),
-            {**item(5, "2025-01-09", label="その他", place="スーパーA"), "child_ids": [55]},  # 複数品目
+            {**item(5, "2025-01-09", label="その他", category="その他", place="スーパーA"), "child_ids": [55]},  # 複数品目
             item(6, "2025-01-10", label="給与", category="給与", mode="income"),
+            item(7, "2025-01-11", label="その他", category="日用雑貨", place="雑貨屋B"),  # 日用雑貨 / その他（週次の対象ではない）
+            item(8, "2025-01-12", label="未分類", category="未分類", place="謎"),
         ]})
         client.fetch_masters = lambda: masters
         client.receipts[5] = {"items": [{"id": 5, "genre_id": 199, "amount": 1}, {"id": 55, "genre_id": 101, "amount": 1}]}
@@ -113,14 +119,15 @@ class ClassifyTest(unittest.TestCase):
 
     def test_週次は未分類とその他だけ(self):
         rows = classify.select_targets(self.conn, "weekly", "2025-01-01")
-        self.assertEqual([r["id"] for r in rows], [1, 2])  # 複数品目(5)・収入(6)は対象外
+        # 複数品目(5)・収入(6)・その他以外のカテゴリの「その他」(7)は対象外
+        self.assertEqual([r["id"] for r in rows], [1, 2, 8])
         js = classify.judge(self.rules, rows)
-        self.assertEqual([(j.row["id"], j.status) for j in js], [(1, "change"), (2, "no_rule")])
+        self.assertEqual([(j.row["id"], j.status) for j in js], [(1, "change"), (2, "no_rule"), (8, "no_rule")])
 
     def test_全件チェック(self):
         js = classify.judge(self.rules, classify.select_targets(self.conn, "full", "2025-01-01"))
         s = classify.summarize(js)
-        self.assertEqual((s["targets"], s["change"], s["same"], s["no_rule"]), (4, 2, 1, 1))
+        self.assertEqual((s["targets"], s["change"], s["same"], s["no_rule"]), (6, 2, 1, 3))
         self.assertEqual(s["by_rule"], {"super": {"change": 2, "same": 1}})
 
     def test_dry_runは結果のCSVを書きZaimに触れない(self):
@@ -129,7 +136,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(summary["change"], 1)
         with path.open(encoding="utf-8-sig") as f:
             rows = list(csv.DictReader(f))
-        self.assertEqual([r["判定"] for r in rows], ["変える", "ルールなし（Claude は使っていない）"])
+        self.assertEqual([r["判定"] for r in rows], ["変える"] + ["ルールなし（Claude は使っていない）"] * 2)
         self.assertEqual(rows[0]["新しいジャンル"], "食料品")
         run = self.conn.execute("SELECT kind, mode, status FROM runs WHERE id = ?", (run_id,)).fetchone()
         self.assertEqual(tuple(run), ("classify", "weekly-dryrun", "ok"))
@@ -137,13 +144,14 @@ class ClassifyTest(unittest.TestCase):
 
     def test_お店の履歴からルールの下書きを作る(self):
         text, count = classify.draft_rules(self.conn, [])
-        self.assertEqual(count, 1)  # スーパーAだけ（9/10 回）
+        # スーパーA（9/10 回）と、雑貨屋B（日用雑貨 / その他。選んで付けたもの）。謎の店（その他 / その他）は除く
+        self.assertEqual(count, 2)
         drafted = rules_from(text)
-        self.assertEqual((drafted[0].category, drafted[0].subcategory), ("食費", "食料品"))
+        self.assertEqual([(d.category, d.subcategory) for d in drafted], [("食費", "食料品"), ("日用雑貨", "その他")])
         self.assertIn("9 / 10 回", text)
         # すでにルールで判定できるお店は、下書きに入れない
         text, count = classify.draft_rules(self.conn, self.rules)
-        self.assertEqual(count, 0)
+        self.assertEqual(count, 1)  # 雑貨屋B だけ
 
 
 if __name__ == "__main__":

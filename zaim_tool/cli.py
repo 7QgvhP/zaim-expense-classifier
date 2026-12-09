@@ -194,7 +194,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
             return 1
     finally:
         conn.close()
-    mode_text = "週次（未分類・その他だけ）" if args.mode == "weekly" else "全件チェック"
+    mode_text = "週次（未分類・その他 / その他だけ）" if args.mode == "weekly" else "全件チェック"
     print(f"分類の試し（{mode_text}、実行番号 {run_id}）: 対象 {summary['targets']} 件。Zaim には書き込んでいません。")
     for key, text in STATUS_TEXT.items():
         if summary[key] or key != "no_rule":
@@ -285,7 +285,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_cls = sub.add_parser("classify", help="支出をルールと Claude で分類する（いまは --dry-run のみ）")
     p_cls.add_argument("--mode", choices=("weekly", "full"), default="weekly",
-                       help="weekly: 未分類・その他だけ（既定） / full: すべての支出")
+                       help="weekly: 未分類・その他 / その他だけ（既定） / full: すべての支出")
     p_cls.add_argument("--dry-run", action="store_true", help="Zaim に書き込まず、判定の結果だけを出す")
     p_cls.add_argument("--no-ai", action="store_true", help="Claude を使わず、ルールだけで判定する")
     p_cls.add_argument("--rejudge", action="store_true", help="前回の Claude の判定を使い回さず、判定し直す")
