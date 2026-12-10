@@ -8,7 +8,7 @@
 
 対象:
 - weekly: ジャンルが「未分類」と「その他 / その他」の支出（各カテゴリの「その他」は、選んで付けたものとして変えない）
-- full: すべての支出（手動の全件チェック用）
+- full: すべての支出（手動の全件チェック用）。ただし、今のジャンルが「優先する内訳」（交際・自己投資・仕事）のものは除く
 どちらも、削除の印が付いた明細と、品目が複数ある明細は対象にしない。
 
 Claude の判定は judgments に記録し、前提（ルール・方針・判定のしかた・明細）が変わらなければ、
@@ -40,6 +40,9 @@ UNSORTED_LABEL = "未分類"
 CATCHALL_GENRE = ("その他", "その他")
 UNSORTED_SQL = "(genre_label = ? OR (category_name = ? AND genre_label = ?))"
 UNSORTED_PARAMS = (UNSORTED_LABEL, *CATCHALL_GENRE)
+# 品目本来のジャンルより優先するジャンル（分類の方針の「優先する内訳」）。
+# お店や品目では決まらず、利用者が選んで付けたものなので、全件チェックでも変えない
+PROTECTED_GENRES = (("娯楽", "交際"), ("娯楽", "自己投資"), ("その他", "仕事"))
 MODES = ("weekly", "full")
 # Claude に渡す、同じお店の過去のジャンルの数
 HISTORY_TOP = 3
@@ -94,6 +97,10 @@ def select_targets(conn: sqlite3.Connection, mode: str, start: str) -> list[dict
     if mode == "weekly":
         sql += f" AND {UNSORTED_SQL}"
         params += list(UNSORTED_PARAMS)
+    else:
+        for category, label in PROTECTED_GENRES:
+            sql += " AND NOT (COALESCE(category_name, '') = ? AND COALESCE(genre_label, '') = ?)"
+            params += [category, label]
     return [dict(r) for r in conn.execute(sql + " ORDER BY date, id", params)]
 
 

@@ -68,5 +68,6 @@
 | `MONTHLY_BUDGET_JPY` | `zaim_tool/ai_judge.py` | 月の費用の目安（円） | `300` |
 | `USD_JPY` | `zaim_tool/ai_judge.py` | 費用を円で示すための換算 | `155` |
 | `UNSORTED_LABEL` / `CATCHALL_GENRE` | `zaim_tool/classify.py` | 週次で対象にするジャンル（「未分類」はカテゴリによらない） | `"未分類"` / `("その他", "その他")` |
+| `PROTECTED_GENRES` | `zaim_tool/classify.py` | 全件チェックでも変えないジャンル | `交際`・`自己投資`（娯楽）、`仕事`（その他） |
 | `DRAFT_MIN_COUNT` / `DRAFT_MIN_SHARE` | `zaim_tool/classify.py` | ルールの下書きにする条件 | `3` / `0.8` |
 | `SUSPICIOUS_MIN` / `SUSPICIOUS_RATIO` | `zaim_tool/sync.py` | 削除の印を付けない条件（件数・割合） | `5` / `0.5` |

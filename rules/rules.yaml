@@ -18,4 +18,228 @@
 #
 # 書いたら python -m zaim_tool rules check で、誤りと、当てはまる明細の数を確かめる。
 
-[]
+# ---- 手数料・行政の窓口（その他 / その他。2026-12-10 に利用者が決めた） ----
+- id: fee
+  # 銀行の振込手数料、カードの再振替手数料など
+  match: { field: store, contains: "手数料" }
+  category: その他
+  subcategory: その他
+- id: city-office
+  # 市民窓口事務所（カードの明細では「ハラシミンマドグチジムシヨ」のようにカタカナで届く）
+  match: { field: store, contains: "シミンマドグチ" }
+  category: その他
+  subcategory: その他
+
+# ---- お店の履歴から（2026-12-10。rules draft の下書きを確かめて写した） ----
+# 何でも売っているお店（Amazon.co.jp、ショッピングモールなど）と、Google Play は、品目や金額で決めるためルールにしない。
+# 通販のお店（オフィスコム、ロジクールなど）も、注文を別に記録したときはカードの明細を「振替」にするため、ルールにしない。
+# 仕事・交際は、お店では決まらないためルールにしない（Claude がメモから判定する）。
+
+# 生活
+- id: maxvalu
+  match: { field: store, equals: "マックスバリュ" }
+  category: 生活
+  subcategory: 食料品・消耗品
+  priority: 50
+- id: vending-machine
+  match: { field: store, equals: "ジハンピ" }
+  category: 生活
+  subcategory: 食料品・消耗品
+  priority: 50
+- id: seven-eleven
+  match: { field: store, equals: "セブンイレブン" }
+  category: 生活
+  subcategory: 食料品・消耗品
+  priority: 50
+- id: ministop
+  match: { field: store, equals: "ミニストップ" }
+  category: 生活
+  subcategory: 食料品・消耗品
+  priority: 50
+- id: create-sd
+  # ドラッグストア（クリエイトエス・ディー）。QP 払いとアプリ払いの両方
+  match: { field: store, regex: "クリエイト ?エス" }
+  category: 生活
+  subcategory: 食料品・消耗品
+  priority: 50
+- id: mcdonalds
+  match: { field: store, equals: "マクドナルド" }
+  category: 生活
+  subcategory: 食料品・消耗品
+  priority: 50
+- id: sukiya
+  match: { field: store, equals: "すき家" }
+  category: 生活
+  subcategory: 食料品・消耗品
+  priority: 50
+- id: daiso
+  # 品目が無いことが多いので、日用品とみなす（2026-12-10 に利用者が決めた）
+  match: { field: store, equals: "ダイソー" }
+  category: 生活
+  subcategory: 日用品
+  priority: 50
+- id: coin-laundry
+  match: { field: store, contains: "コインラン" }
+  category: 生活
+  subcategory: その他
+  priority: 50
+- id: sbc-clinic
+  match: { field: store, equals: "エスビーシー シズオカイン" }
+  category: 生活
+  subcategory: その他
+  priority: 50
+
+
+# 娯楽
+- id: dlsite
+  match: { field: store, equals: "ディーエルサイト" }
+  category: 娯楽
+  subcategory: 成人向けコンテンツ
+  priority: 50
+- id: patreon
+  match: { field: store, contains: "PATREON" }
+  category: 娯楽
+  subcategory: 成人向けコンテンツ
+  priority: 50
+- id: fantia
+  match: { field: store, contains: "Fantia" }
+  category: 娯楽
+  subcategory: 成人向けコンテンツ
+  priority: 50
+- id: ci-en
+  match: { field: store, equals: "Ci-en" }
+  category: 娯楽
+  subcategory: 成人向けコンテンツ
+  priority: 50
+- id: 5miles
+  match: { field: store, equals: "5MILES利用国US" }
+  category: 娯楽
+  subcategory: 成人向けコンテンツ
+  priority: 50
+- id: kuro-games
+  match: { field: store, contains: "KURO" }
+  category: 娯楽
+  subcategory: ゲーム
+  priority: 50
+- id: nintendo-eshop
+  match: { field: store, equals: "ニンテンドーEショップ" }
+  category: 娯楽
+  subcategory: ゲーム
+  priority: 50
+- id: dwango
+  match: { field: store, equals: "サイト利用料（ドワンゴ）" }
+  category: 娯楽
+  subcategory: 動画
+  priority: 50
+- id: fit24
+  # 24時間ジム。過去は「生活 / その他」だったが、ジム代はスポーツ・アウトドア（2026-12-07 に決めた）
+  match: { field: store, equals: "フイツトニジユウヨン" }
+  category: 娯楽
+  subcategory: スポーツ・アウトドア
+  priority: 50
+- id: golf-center
+  match: { field: store, equals: "ミシマジヤンボゴルフセンター" }
+  category: 娯楽
+  subcategory: スポーツ・アウトドア
+  priority: 50
+- id: vue-exam
+  match: { field: store, contains: "VUE*TESTING EXAM" }
+  category: 娯楽
+  subcategory: 自己投資
+  priority: 50
+- id: karaoke
+  match: { field: store, equals: "カラオケバンバン ミシマヒロコ" }
+  category: 娯楽
+  subcategory: その他
+  priority: 50
+
+# 交通
+- id: transit
+  match: { field: store, equals: "交通機関" }
+  category: 交通
+  subcategory: 鉄道
+  priority: 50
+
+# 生活インフラ
+- id: rent
+  match: { field: store, equals: "自払 JC ダイトウ家賃" }
+  category: 生活インフラ
+  subcategory: 家賃
+  priority: 50
+- id: tokyo-gas-electricity
+  # 東京ガスとは電気の契約（ガスは静岡ガス）
+  match: { field: store, equals: "東京ガス" }
+  category: 生活インフラ
+  subcategory: 電気
+  priority: 50
+- id: shizuoka-gas
+  match: { field: store, equals: "静岡ガス" }
+  category: 生活インフラ
+  subcategory: ガス
+  priority: 50
+- id: water
+  match: { field: store, equals: "水道料金" }
+  category: 生活インフラ
+  subcategory: 水道
+  priority: 50
+- id: softbank-hikari
+  match: { field: store, equals: "ソフトバンクB" }
+  category: 生活インフラ
+  subcategory: インターネット
+  priority: 50
+- id: softbank-mobile
+  match: { field: store, equals: "ソフトバンクモバイル" }
+  category: 生活インフラ
+  subcategory: 通信
+  priority: 50
+- id: nihon-tsushin
+  match: { field: store, equals: "日本通信株式会社" }
+  category: 生活インフラ
+  subcategory: 通信
+  priority: 50
+- id: premium-water
+  match: { field: store, equals: "プレミアムウオーター" }
+  category: 生活インフラ
+  subcategory: その他
+  priority: 50
+- id: chatgpt
+  # 毎月固定のツールのサブスク。過去は「生活 / その他」だった（2026-12-10 に利用者が決めた）
+  match: { field: store, equals: "ChatGPT" }
+  category: 生活インフラ
+  subcategory: その他
+  priority: 50
+
+# 投資
+- id: rakuten-securities
+  match: { field: store, regex: "楽天証券|ラクテンショウケン" }
+  category: 投資
+  subcategory: 積立NISA
+  priority: 50
+
+# その他（資産の移動・二重計上を避けるもの）
+- id: amazon-marketplace
+  match: { field: store, equals: "Amazon マーケットプレイス支払" }
+  category: その他
+  subcategory: 振替
+  priority: 50
+- id: amazon-downloads
+  match: { field: store, equals: "Amazon Downloads" }
+  category: その他
+  subcategory: 振替
+  priority: 50
+- id: card-debit
+  # 銀行口座からのクレジットカードの引き落とし（楽天・JCB・三井住友）
+  match: { field: store, regex: "^自払 (楽天カード|JCB カード|三井住友カード)" }
+  category: その他
+  subcategory: 引落
+  priority: 50
+- id: atm
+  match: { field: store, equals: "ATM から現金引出" }
+  category: その他
+  subcategory: 引出
+  priority: 50
+- id: paypay-charge
+  match: { field: store, equals: "RT （PAYPAY）" }
+  category: その他
+  subcategory: 電子マネーへのチャージ
+  priority: 50

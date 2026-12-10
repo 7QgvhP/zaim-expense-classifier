@@ -93,6 +93,7 @@ class ClassifyTest(unittest.TestCase):
             item(6, "2025-01-10", label="給与", category="給与", mode="income"),
             item(7, "2025-01-11", label="その他", category="日用雑貨", place="雑貨屋B"),  # 日用雑貨 / その他（週次の対象ではない）
             item(8, "2025-01-12", label="未分類", category="未分類", place="謎"),
+            item(9, "2025-01-13", label="交際", category="娯楽", place="スーパーA"),  # 優先する内訳（全件でも対象外）
         ]})
         client.fetch_masters = lambda: masters
         client.receipts[5] = {"items": [{"id": 5, "genre_id": 199, "amount": 1}, {"id": 55, "genre_id": 101, "amount": 1}]}
@@ -125,7 +126,9 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual([(j.row["id"], j.status) for j in js], [(1, "change"), (2, "no_rule"), (8, "no_rule")])
 
     def test_全件チェック(self):
-        js = classify.judge(self.rules, classify.select_targets(self.conn, "full", "2025-01-01"))
+        rows = classify.select_targets(self.conn, "full", "2025-01-01")
+        self.assertNotIn(9, [r["id"] for r in rows])  # 交際は、ルールが当てはまっても変えない
+        js = classify.judge(self.rules, rows)
         s = classify.summarize(js)
         self.assertEqual((s["targets"], s["change"], s["same"], s["no_rule"]), (6, 2, 1, 3))
         self.assertEqual(s["by_rule"], {"super": {"change": 2, "same": 1}})
