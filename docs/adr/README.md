@@ -29,3 +29,4 @@
 | [0004](0004-rules-then-claude.md) | ルールで決め、決まらないものだけ Claude で判定する | Accepted | 2026-11-04 |
 | [0005](0005-single-file-html-report.md) | レポートを1つの自己完結した HTML にする | Accepted | 2026-11-03 |
 | [0006](0006-sync-from-2025.md) | 同期の対象を 2025-01-01 以降にする | Accepted | 2026-11-03 |
+| [0007](0007-safe-genre-writes.md) | Zaim への書き込みは1件ずつ確かめ、ツールが書き換えた明細は二度と書き換えない | Accepted | 2026-12-12 |

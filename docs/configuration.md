@@ -48,10 +48,14 @@
 | `report` | `--open` | 作った後に、ブラウザで開く | フラグ | オフ | いいえ |
 | `report` | `--output PATH` | 出力先 | パス | `output/report.html` | いいえ |
 | `classify` | `--mode` | `weekly`（「未分類」「その他 / その他」だけ）または `full`（すべての支出） | 文字列 | `weekly` | いいえ |
-| `classify` | `--dry-run` | Zaim に書き込まず、判定の結果だけを出す（いまはこれのみ動作） | フラグ | オフ | いまは、はい（付けないと「Zaim への書き込みは、まだ使えません」と表示して終了する） |
+| `classify` | `--dry-run` | Zaim に書き込まず、判定の結果だけを出す | フラグ | オフ | 全件チェック（`--mode full`）では、はい |
 | `classify` | `--no-ai` | Claude を使わず、ルールだけで判定する | フラグ | オフ | いいえ |
 | `classify` | `--rejudge` | 前回の Claude の判定を使い回さず、判定し直す | フラグ | オフ | いいえ |
-| `classify` | `--yes` | Claude に送る前の確認を省く | フラグ | オフ | いいえ |
+| `classify` | `--yes` | Claude に送る前と、Zaim に書き込む前の確認を省く | フラグ | オフ | いいえ |
+| `classify` | `--headless` | 書き込むときに、ブラウザの画面を表示しない | フラグ | オフ | いいえ |
+| `undo` | `--run 実行番号` / `--change 記録の番号` | その実行の書き換えをすべて / 1件だけ取り消す（どちらか1つ） | 整数 | なし | はい |
+| `undo` | `--yes` | 取り消す前の確認を省く | フラグ | オフ | いいえ |
+| `undo` | `--headless` | ブラウザの画面を表示しない | フラグ | オフ | いいえ |
 | `rules` | `check` / `draft` / `genres` | ルールの確認 / 下書きの作成 / ジャンルの一覧 | 文字列（位置引数） | なし | はい |
 
 検証用のスクリプト（`python -m tools.<名前>`）のオプションは、[usage.md](usage.md#フェーズ0の検証手順) を参照。
@@ -69,5 +73,7 @@
 | `USD_JPY` | `zaim_tool/ai_judge.py` | 費用を円で示すための換算 | `155` |
 | `UNSORTED_LABEL` / `CATCHALL_GENRE` | `zaim_tool/classify.py` | 週次で対象にするジャンル（「未分類」はカテゴリによらない） | `"未分類"` / `("その他", "その他")` |
 | `PROTECTED_GENRES` | `zaim_tool/classify.py` | 全件チェックでも変えないジャンル | `交際`・`自己投資`（娯楽）、`仕事`（その他） |
+| `MAX_WRITES` | `zaim_tool/apply.py` | 1回の実行で書き込む（取り消す）件数の上限 | `50` |
+| `WRITE_WAIT_MS` | `zaim_tool/apply.py` | 書き込み1件ごとにあける間隔（ミリ秒） | `3000` |
 | `DRAFT_MIN_COUNT` / `DRAFT_MIN_SHARE` | `zaim_tool/classify.py` | ルールの下書きにする条件 | `3` / `0.8` |
 | `SUSPICIOUS_MIN` / `SUSPICIOUS_RATIO` | `zaim_tool/sync.py` | 削除の印を付けない条件（件数・割合） | `5` / `0.5` |

@@ -5,12 +5,16 @@
 - 一覧の画面（/money）のスクリプトに、Genres（ジャンル）・Accounts（口座）・Places（お店の履歴）が埋め込まれている
 - 編集画面: GET /money/<明細ID>/edit（HTML。スクリプトに Receipt（明細の元の値）が埋め込まれている）
 - 保存: 編集画面のフォームから POST /receipts/<ID>（_method=PUT。認証の値は x-csrf-token ヘッダーで送る）
+
+ジャンルの書き換えは、画面の操作で行う（一覧から編集画面を開き、品目のジャンルを選び、保存ボタンを押す）。
+認証の値や、ジャンル以外の項目は、Zaim の画面がそのまま送るので、自分では組み立てない（フェーズ0で確認した方法）。
 """
 
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -119,8 +123,66 @@ def parse_masters(html: str) -> dict[str, Any]:
     return {k: v if isinstance(v, list) else [] for k, v in masters.items()}
 
 
+# ---- 画面の操作（ジャンルの書き換え） ----
+
+def open_edit_modal(page: Page, money_id: int, month: str, on_missing: Callable[[], None] | None = None) -> None:
+    """一覧の画面から、その明細の編集画面（モーダル）を開く。
+
+    一覧の中に明細が見つからないときは、on_missing があれば呼び（利用者に手で開いてもらう）、無ければ例外にする。
+    """
+    seen: list[str] = []
+    handler = lambda r: seen.append(r.url) if f"/money/{money_id}/edit" in r.url else None
+    page.on("response", handler)
+    try:
+        page.goto(f"{MONEY_URL}?month={month}")
+        page.wait_for_load_state("networkidle")
+        row = page.locator(f'[data-url*="/money/{money_id}/edit"]')
+        if row.count() > 0:
+            row.first.click()
+        elif on_missing is not None:
+            on_missing()
+        else:
+            raise ZaimWebError(f"明細 {money_id} が、{month} の一覧の中に見つかりませんでした")
+        page.locator("#edit-receipt-form").wait_for(state="visible", timeout=15000)
+        page.wait_for_timeout(1000)
+        if not seen:
+            raise ZaimWebError(f"開いた編集画面が、明細 {money_id} のものか確かめられませんでした")
+    finally:
+        page.remove_listener("response", handler)
+
+
+def select_genre(page: Page, label: str, category_name: str) -> None:
+    """編集画面の1つ目の品目のジャンルの選択欄で、指定のジャンルを選ぶ。"""
+    field = page.locator('#edit-receipt-form [class*="ItemForm-module__select"]').first
+    box = field.locator("input").first
+    box.click()
+    exact = re.compile(rf"^\s*{re.escape(label)}\s*$")
+    options = field.locator('li[class*="uiSubMenuItem"]').filter(
+        has=page.locator('[class*="ComboBox-module__label"]', has_text=exact)
+    )
+    if options.count() > 1 and category_name:
+        # 同じ名前のジャンルが複数のカテゴリにある場合は、カテゴリ名で絞る
+        options = options.filter(has_text=category_name)
+    if options.count() != 1:
+        page.keyboard.press("Escape")
+        raise ZaimWebError(f"ジャンル「{category_name} / {label}」の選択肢を1つに絞れませんでした（候補 {options.count()} 件）")
+    options.first.click()
+    page.wait_for_timeout(500)
+    if label not in box.input_value():
+        raise ZaimWebError("ジャンルを選んだ後の表示が、選んだジャンルと一致しませんでした")
+
+
+def save_form(page: Page) -> int:
+    """編集画面の保存ボタンを押し、保存の通信の結果（HTTP の状態）を返す。"""
+    with page.expect_response(
+        lambda r: "/receipts/" in r.url and r.request.method == "POST", timeout=20000
+    ) as info:
+        page.locator('#edit-receipt-form input[type="submit"]').click()
+    return info.value.status
+
+
 class BrowserClient:
-    """ログイン済みのブラウザの画面から、明細と一覧を取得する。"""
+    """ログイン済みのブラウザの画面から、明細と一覧を取得し、ジャンルを書き換える。"""
 
     def __init__(self, page: Page):
         self.page = page
@@ -160,3 +222,11 @@ class BrowserClient:
         if not isinstance(items, list):
             raise ZaimWebError(f"{month} の明細の形が想定と違いました")
         return items
+
+    def change_genre(self, money_id: int, month: str, label: str, category_name: str) -> None:
+        """画面の操作で、明細の（1つ目の品目の）ジャンルを書き換えて保存する。"""
+        open_edit_modal(self.page, money_id, month)
+        select_genre(self.page, label, category_name)
+        status = save_form(self.page)
+        if status != 200:
+            raise ZaimWebError(f"明細 {money_id} の保存に失敗しました（HTTP {status}）")

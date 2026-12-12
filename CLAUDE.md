@@ -3,11 +3,11 @@
 コミットの書式、バージョン、タグ、CHANGELOG の規約（全プロジェクト共通）は、ここには書かない。このファイルは、このリポジトリ固有の事実だけを書く。
 
 ## 概要
-Zaim の入出金データを取得して分析用の HTML を作り、支出をルールと Claude で自動分類する、個人用の Windows ツール。現在はフェーズ3（分類）の段階 3b（ルールと Claude での判定と dry-run。3c で書き込みと undo、3d でレポートの分類ログを加える）。段階の一覧は [docs/spec.md](docs/spec.md#開発の段階)。
+Zaim の入出金データを取得して分析用の HTML を作り、支出をルールと Claude で自動分類する、個人用の Windows ツール。現在はフェーズ3（分類）の段階 3c（ルールと Claude での判定、Zaim への書き込みと undo。3d でレポートの分類ログを加える）。段階の一覧は [docs/spec.md](docs/spec.md#開発の段階)。
 
 ## 技術スタックと主要ディレクトリ
 - Python 3.12、仮想環境は `.venv`（venv ＋ `requirements.txt`）。Playwright、plotly、PyYAML、anthropic、python-dotenv。
-- `zaim_tool/`: 本体のパッケージ（`cli.py` コマンドの入口、`sync.py` 同期、`report.py` レポート、`classify.py` 分類、`ai_judge.py` Claude での判定、`rules.py` ルール、`db.py` DB、`zaim_web.py` Zaim の画面のデータの読み取り、`browser.py` ログイン）
+- `zaim_tool/`: 本体のパッケージ（`cli.py` コマンドの入口、`sync.py` 同期、`report.py` レポート、`classify.py` 分類、`apply.py` 書き込みと取り消し、`ai_judge.py` Claude での判定、`rules.py` ルール、`db.py` DB、`zaim_web.py` Zaim の画面のデータの読み取り、`browser.py` ログイン）
 - `rules/`: 分類のルール（`rules.yaml`）と方針（`guidelines.md`）。お店の名前が入るが Git に入れる（リポジトリは非公開）。下書き（`rules.draft.yaml`）は入れない。
 - `tools/`: フェーズ0の検証スクリプトと、CSV との照合（`python -m tools.<名前>`）
 - `tests/`: 標準の unittest によるテスト
@@ -27,7 +27,7 @@ Zaim の入出金データを取得して分析用の HTML を作り、支出を
 
 ## コーディング規約
 - コメント・docstring・メッセージは日本語。型ヒントを付け、`from __future__ import annotations` を使う。
-- 分類の決まり: 週次は「未分類」「その他」の支出だけ（既存のジャンルは変えない）。収入は分類しない。品目が複数ある明細は対象外。人が直したジャンルは上書きしない。
+- 分類の決まり: 週次は「未分類」「その他 / その他」の支出だけ（既存のジャンルは変えない）。全件チェックでも「交際」「自己投資」「仕事」は変えない。ツールが一度書き換えた明細は、二度と自動では書き換えない。収入は分類しない。品目が複数ある明細は対象外。人が直したジャンルは上書きしない。
 - `CHANGELOG.md` の箇条書きは `-` で、文体は「だ・である」。
 
 ## バージョンの記録場所

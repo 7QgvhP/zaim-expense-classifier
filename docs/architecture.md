@@ -8,6 +8,10 @@ flowchart LR
     CLI --> R[report.py]
     CLI --> C[classify.py]
     CLI --> RU[rules.py]
+    CLI --> AP[apply.py<br/>書き込み・取り消し]
+    AP --> C
+    AP --> W
+    AP --> S
     S --> B[browser.py<br/>ログイン・ログイン状態]
     S --> W[zaim_web.py<br/>画面のデータの読み取り]
     B --> Z[(Zaim の Web 画面<br/>Playwright)]
@@ -24,15 +28,16 @@ flowchart LR
 
 | パス | 責務 |
 |---|---|
-| `zaim_tool/cli.py` | コマンドの入口（`sync`、`report`、`classify`、`rules`） |
+| `zaim_tool/cli.py` | コマンドの入口（`sync`、`report`、`classify`、`undo`、`rules`） |
 | `zaim_tool/config.py` | `.env` の読み込みと、フォルダの場所・同期の範囲の定義 |
 | `zaim_tool/browser.py` | くふうID でのログインと、ログイン状態（`data/session/state.json`）の保存・再利用 |
-| `zaim_tool/zaim_web.py` | Zaim の画面が裏でやり取りするデータの読み取りと比較。調査で分かった通信の一覧もここに書いてある |
+| `zaim_tool/zaim_web.py` | Zaim の画面が裏でやり取りするデータの読み取りと比較、画面の操作でのジャンルの書き換え。調査で分かった通信の一覧もここに書いてある |
 | `zaim_tool/sync.py` | 同期の本体（月ごとの取得、追加・更新・削除の印、品目ごとの取得、履歴） |
 | `zaim_tool/db.py` | DB の表の定義と版の管理 |
 | `zaim_tool/report.py`、`report_template.html` | レポートの集計と HTML の生成（グラフは plotly.js。色は役割ごとの CSS 変数で定義し、ダークモードにも対応） |
 | `zaim_tool/rules.py` | 分類のルールの読み込みと当てはめ |
-| `zaim_tool/classify.py` | 分類の本体と、ルールの下書き |
+| `zaim_tool/classify.py` | 分類の判定（対象・ルール・Claude）と dry-run、ルールの下書き |
+| `zaim_tool/apply.py` | 判定の結果の Zaim への書き込みと、取り消し（`undo`） |
 | `zaim_tool/ai_judge.py` | Claude での判定（プロンプト・答えの形・費用） |
 | `zaim_tool/csv_inspect.py`、`html_mask.py`、`structure.py` | 検証用の部品（CSV の集計、画面の HTML の伏せ字、通信の中身から項目名と型だけを取り出す処理） |
 | `tools/` | フェーズ0の検証スクリプトと、CSV との照合 |
@@ -47,6 +52,8 @@ flowchart LR
 - 一覧の画面（`/money`）のスクリプトに、ジャンル・口座・お店の履歴が埋め込まれている
 - 編集画面: `GET /money/<明細ID>/edit`（HTML。スクリプトに明細の元の値が埋め込まれている）
 - 保存: 編集画面のフォームから `POST /receipts/<ID>`（`_method=PUT`。認証の値は `x-csrf-token` ヘッダー）
+
+ジャンルの書き換えは、通信を自分で組み立てず、画面の操作で行う（一覧から編集画面を開き、品目のジャンルの選択欄で選び、保存ボタンを押す）。同じ名前のジャンルが複数のカテゴリにあるときは、カテゴリ名で絞る。フェーズ0の検証（`tools/check_write.py`）で確かめた方法で、検証スクリプトも同じ関数を使う。
 
 ## データの流れ
 
@@ -73,6 +80,27 @@ sequenceDiagram
     C->>C: 結果を data/classify/ に CSV で保存
 ```
 
+### 書き込み（`classify`、`--dry-run` なし）
+```mermaid
+sequenceDiagram
+    participant AP as apply.py
+    participant C as classify.py
+    participant W as zaim_web.py
+    participant DB as zaim.db
+    AP->>C: dry-run と同じ判定（対象・ルール・Claude）
+    AP->>DB: 以前に書き換えた明細（changes）を除く
+    AP->>AP: 件数を見せて確認（--yes で省く）
+    loop 1件ずつ（50件まで、3秒間隔）
+        AP->>W: 一覧と編集画面から今の状態を取る（人が直していれば飛ばす）
+        AP->>DB: 変更前の明細の全体を changes に保存して確定（planned）
+        AP->>W: 画面の操作でジャンルを選んで保存（applied）
+        AP->>W: 読み取って確かめる（verified。食い違えば元に戻して止める）
+    end
+    AP->>DB: 書き換えた月を同期する
+```
+
+取り消し（`undo`）も同じ形で、今のジャンルがツールの付けたジャンル（`changes.after_genre_id`）のままのものだけを、元のジャンル（`before_genre_id`）に戻す。
+
 ## DB の構成
 
 `data/zaim.db`（SQLite。DB の版は 3）。
@@ -85,7 +113,7 @@ sequenceDiagram
 | `money_events` | 明細の追加・更新・削除・復活の履歴（変わった項目の前後の値） |
 | `categories`、`genres`、`accounts`、`places` | Zaim のカテゴリ・ジャンル・口座・お店の履歴 |
 | `judgments` | Claude の判定（ジャンル、自信度、状態、判定の前提） |
-| `changes` | Zaim への書き換えの記録（書き換える前の明細の全体、状態） |
+| `changes` | Zaim への書き換えの記録（書き換える前の明細の全体、前後のジャンル、判定方法、状態: planned → applied → verified / failed → undone） |
 
 ## 外部依存
 

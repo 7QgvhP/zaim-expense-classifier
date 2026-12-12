@@ -49,7 +49,15 @@ python -m zaim_tool rules check                     # ルールの誤りと、�
 python -m zaim_tool classify --dry-run              # 週次: 「未分類」「その他 / その他」の支出を判定（書き込まない）
 python -m zaim_tool classify --mode full --dry-run  # 全件チェック（書き込まない）
 python -m zaim_tool classify --dry-run --no-ai      # Claude を使わず、ルールだけで判定
+python -m zaim_tool classify                        # 週次: 判定して、Zaim に書き込む（書き込む前に確認する）
+python -m zaim_tool undo --run 12                   # 実行番号 12 の書き換えを取り消す
+python -m zaim_tool undo --change 345               # 1件の書き換えだけを取り消す
 ```
+
+- 書き込む前に `sync` で最新の明細を取り込んでおく。書き込む直前にも、前回の同期のあとに人が直していないかを確かめる。
+- 書き込みのあとに表示される実行番号で、`undo --run` で取り消せる。取り消せるのは、今のジャンルがツールの付けたジャンルのままの明細だけ。
+- 書き込みが途中で止まったときは、表示された理由を確かめる。止まった明細は、元に戻すことを1回試している。戻せなかったときは、表示されたジャンルに Zaim の画面で戻す。
+- 初めて書き込むときは、まず対象が1件だけのときに試し、Zaim の画面で結果を確かめるとよい。
 
 - `rules draft` の下書き（`rules/rules.draft.yaml`）は Git に入れない。確かめて、使うものだけを `rules/rules.yaml` に写す。
 - ルールにしにくい分類の方針は、`rules/guidelines.md` に文章で書く（Claude が判定のときに読む）。

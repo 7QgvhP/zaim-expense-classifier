@@ -4,7 +4,7 @@
   1. ルール（rules.yaml）で判定する
   2. ルールで決まらなかった明細を、Claude で判定する（段階 3b）
   3. 自信度がしきい値未満のものは「確認待ち」にする（Zaim には書き込まない）
-いまは dry-run（書き込まずに結果を出す）だけ。Zaim への書き込みと undo は段階 3c で加える。
+dry-run（書き込まずに結果を出す）はここで行う。Zaim への書き込みと取り消し（undo）は apply.py で行う。
 
 対象:
 - weekly: ジャンルが「未分類」と「その他 / その他」の支出（各カテゴリの「その他」は、選んで付けたものとして変えない）
@@ -281,6 +281,44 @@ def month_cost_jpy(conn: sqlite3.Connection, month: str) -> float:
     return total
 
 
+def decide(
+    conn: sqlite3.Connection,
+    run_id: int,
+    rules: list[Rule],
+    mode: str,
+    start: str,
+    judge_ai: ai_judge.ClaudeJudge | None = None,
+    rules_text: str = "",
+    guidelines: str = "",
+    rejudge: bool = False,
+    confirm: Callable[[int, float], bool] = lambda n, yen: True,
+    log: Callable[[str], None] = print,
+) -> tuple[list[Judgment], dict[str, Any]]:
+    """対象を選び、ルールと Claude で判定する。戻り値は (判定, 結果の要約)。"""
+    judgments = judge(rules, select_targets(conn, mode, start))
+    ai_info = apply_ai(conn, run_id, judgments, judge_ai, rules_text, guidelines, rejudge, confirm, log)
+    summary = summarize(judgments)
+    summary["ai"] = ai_info
+    if judge_ai is not None:
+        summary["usage"] = judge_ai.usage.to_dict()
+    return judgments, summary
+
+
+def save_review(conn: sqlite3.Connection, judgments: list[Judgment], mode: str, kind: str) -> Path:
+    """判定の結果の CSV を data/classify/ に書く。kind は dryrun / apply。"""
+    names = {gid: key for key, gid in genre_lookup(conn).items()}
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    return write_review_csv(judgments, names, CLASSIFY_DIR / f"{stamp}_{mode}_{kind}.csv")
+
+
+def error_summary(e: BaseException, judge_ai: ai_judge.ClaudeJudge | None) -> dict[str, Any]:
+    """失敗した実行の、履歴に残す要約（使った費用は、失敗しても記録する）。"""
+    partial: dict[str, Any] = {"error": type(e).__name__}
+    if judge_ai is not None:
+        partial["usage"] = judge_ai.usage.to_dict()
+    return partial
+
+
 def run_dry(
     conn: sqlite3.Connection,
     rules: list[Rule],
@@ -299,20 +337,11 @@ def run_dry(
     """
     run_id = start_run(conn, "classify", f"{mode}-dryrun")
     try:
-        judgments = judge(rules, select_targets(conn, mode, start))
-        ai_info = apply_ai(conn, run_id, judgments, judge_ai, rules_text, guidelines, rejudge, confirm, log)
-        summary = summarize(judgments)
-        summary["ai"] = ai_info
-        if judge_ai is not None:
-            summary["usage"] = judge_ai.usage.to_dict()
-        names = {gid: key for key, gid in genre_lookup(conn).items()}
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        path = write_review_csv(judgments, names, CLASSIFY_DIR / f"{stamp}_{mode}_dryrun.csv")
+        judgments, summary = decide(conn, run_id, rules, mode, start, judge_ai, rules_text, guidelines,
+                                    rejudge, confirm, log)
+        path = save_review(conn, judgments, mode, "dryrun")
     except BaseException as e:
-        partial = {"error": type(e).__name__}
-        if judge_ai is not None:
-            partial["usage"] = judge_ai.usage.to_dict()  # 失敗しても、使った費用は記録する
-        finish_run(conn, run_id, "error", partial)
+        finish_run(conn, run_id, "error", error_summary(e, judge_ai))
         raise
     finish_run(conn, run_id, "ok", summary)
     return summary, path, run_id

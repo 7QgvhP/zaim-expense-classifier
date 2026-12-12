@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from datetime import date, datetime
 
@@ -30,14 +29,18 @@ from zaim_tool import browser as zb
 from zaim_tool.config import PHASE0_DIR, ConfigError, load_settings
 from zaim_tool.zaim_web import (
     DETAILS_URL,
+    ZaimWebError,
     choose_other_genre,
     compare_receipts,
     find_js_value,
-    page_fetch,
     month_key,
+    open_edit_modal,
+    page_fetch,
     pick_candidates,
     previous_month,
     receipt_genre_ids,
+    save_form,
+    select_genre,
 )
 
 OUT_DIR = PHASE0_DIR / "write_test"
@@ -107,67 +110,21 @@ def find_detail(items: list[dict], money_id: int) -> dict | None:
     return next((i for i in items if i.get("id") == money_id), None)
 
 
-# ---- 画面の操作 ----
-
-def open_edit_modal(page: Page, money_id: int, month: str) -> None:
-    """一覧の画面から、その明細の編集画面（モーダル）を開く。"""
-    seen: list[str] = []
-    handler = lambda r: seen.append(r.url) if f"/money/{money_id}/edit" in r.url else None
-    page.on("response", handler)
-    try:
-        page.goto(f"{zb.MONEY_URL}?month={month}")
-        page.wait_for_load_state("networkidle")
-        row = page.locator(f'[data-url*="/money/{money_id}/edit"]')
-        if row.count() > 0:
-            row.first.click()
-        else:
-            print("一覧の中に、対象の明細が自動で見つかりませんでした。")
-            input("ブラウザで、上で選んだ明細をクリックして、編集画面を開いたら Enter: ")
-        page.locator("#edit-receipt-form").wait_for(state="visible", timeout=15000)
-        page.wait_for_timeout(1000)
-        if not seen:
-            raise WriteTestError("開いた編集画面が、選んだ明細のものか確かめられませんでした")
-    finally:
-        page.remove_listener("response", handler)
-
-
-def select_genre(page: Page, genre: dict, category_name: str) -> None:
-    """1つ目の品目のジャンルの選択欄で、指定のジャンルを選ぶ。"""
-    label = genre["label"]
-    field = page.locator('#edit-receipt-form [class*="ItemForm-module__select"]').first
-    box = field.locator("input").first
-    box.click()
-    exact = re.compile(rf"^\s*{re.escape(label)}\s*$")
-    options = field.locator('li[class*="uiSubMenuItem"]').filter(
-        has=page.locator('[class*="ComboBox-module__label"]', has_text=exact)
-    )
-    if options.count() > 1 and category_name:
-        # 同じ名前のジャンルが複数のカテゴリにある場合は、カテゴリ名で絞る
-        options = options.filter(has_text=category_name)
-    if options.count() != 1:
-        page.keyboard.press("Escape")
-        raise WriteTestError(f"ジャンルの選択肢を1つに絞れませんでした（候補 {options.count()} 件）")
-    options.first.click()
-    page.wait_for_timeout(500)
-    if label not in box.input_value():
-        raise WriteTestError("ジャンルを選んだ後の表示が、選んだジャンルと一致しませんでした")
-
-
-def save_form(page: Page) -> int:
-    """編集画面の保存ボタンを押し、保存の通信の結果（HTTP の状態）を返す。"""
-    with page.expect_response(
-        lambda r: "/receipts/" in r.url and r.request.method == "POST", timeout=20000
-    ) as info:
-        page.locator('#edit-receipt-form input[type="submit"]').click()
-    status = info.value.status
-    page.wait_for_timeout(WAIT_MS)
-    return status
-
+# ---- 画面の操作（zaim_tool.zaim_web の関数を使う） ----
 
 def change_genre(page: Page, money_id: int, month: str, genre: dict, category_name: str) -> int:
-    open_edit_modal(page, money_id, month)
-    select_genre(page, genre, category_name)
-    return save_form(page)
+    def manual() -> None:
+        print("一覧の中に、対象の明細が自動で見つかりませんでした。")
+        input("ブラウザで、上で選んだ明細をクリックして、編集画面を開いたら Enter: ")
+
+    try:
+        open_edit_modal(page, money_id, month, on_missing=manual)
+        select_genre(page, genre["label"], category_name)
+        status = save_form(page)
+    except ZaimWebError as e:
+        raise WriteTestError(str(e)) from None
+    page.wait_for_timeout(WAIT_MS)
+    return status
 
 
 # ---- 試験の本体 ----

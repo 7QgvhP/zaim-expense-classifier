@@ -3,7 +3,8 @@
 いまあるコマンド:
   sync      Zaim の明細を取得して DB に保存する
   report    DB から分析用の HTML レポートを作る（Zaim には接続しない）
-  classify  支出をルールと Claude で分類する（いまは --dry-run のみ。Zaim には書き込まない）
+  classify  支出をルールと Claude で分類し、Zaim に書き込む（--dry-run で書き込まずに試す）
+  undo      classify の書き換えを取り消す
   rules     ルールの確認（check）、下書きづくり（draft）、ジャンルの一覧（genres）
 """
 
@@ -145,13 +146,39 @@ def _make_claude_judge(conn):
     return ClaudeJudge(anthropic.Anthropic(api_key=settings.anthropic_api_key), genres, guidelines)
 
 
+def _zaim_session(headless: bool):
+    """ログイン済みの Zaim を開き、書き込みに使う Session を返すコンテキスト（閉じるとブラウザも閉じる）。"""
+    from contextlib import contextmanager
+
+    from playwright.sync_api import sync_playwright
+
+    from zaim_tool import browser as zb
+    from zaim_tool.apply import WRITE_WAIT_MS, Session
+    from zaim_tool.zaim_web import BrowserClient
+
+    @contextmanager
+    def opener():
+        settings = load_settings()
+        with sync_playwright() as p:
+            browser = zb.launch(p, headless=headless)
+            try:
+                page = zb.new_context(browser).new_page()
+                zb.ensure_login(page, settings, interactive=not headless)
+                yield Session(BrowserClient(page), lambda: page.wait_for_timeout(WRITE_WAIT_MS))
+            finally:
+                browser.close()
+
+    return opener
+
+
 def cmd_classify(args: argparse.Namespace) -> int:
     from zaim_tool import ai_judge
     from zaim_tool.classify import STATUS_TEXT, month_cost_jpy, run_dry
     from zaim_tool.rules import GUIDELINES_PATH, RULES_PATH
 
-    if not args.dry_run:
-        print("Zaim への書き込みは、まだ使えません（段階 3c で追加します）。--dry-run を付けて実行してください。")
+    if not args.dry_run and args.mode != "weekly":
+        print("Zaim に書き込めるのは週次だけです。全件チェックは --dry-run を付けて実行してください"
+              "（書き込みはフェーズ5で加えます）。")
         return 2
     conn = _open_db()
     if conn is None:
@@ -181,10 +208,14 @@ def cmd_classify(args: argparse.Namespace) -> int:
         rules_text = RULES_PATH.read_text(encoding="utf-8") if RULES_PATH.exists() else ""
         guidelines = GUIDELINES_PATH.read_text(encoding="utf-8") if GUIDELINES_PATH.exists() else ""
         try:
-            summary, path, run_id = run_dry(
-                conn, rules, args.mode, SYNC_START.isoformat(), judge_ai, rules_text, guidelines,
-                rejudge=args.rejudge, confirm=confirm,
-            )
+            if args.dry_run:
+                summary, path, run_id = run_dry(
+                    conn, rules, args.mode, SYNC_START.isoformat(), judge_ai, rules_text, guidelines,
+                    rejudge=args.rejudge, confirm=confirm,
+                )
+            else:
+                summary, path, run_id = _classify_write(conn, rules, args, judge_ai, rules_text, guidelines,
+                                                                 confirm)
         except Exception as e:  # API の失敗など。判定済みの分は記録してある
             import anthropic
 
@@ -192,10 +223,15 @@ def cmd_classify(args: argparse.Namespace) -> int:
                 raise
             print(f"Claude の呼び出しに失敗しました（{type(e).__name__}）。判定できた分は記録してあり、次の実行で使い回します。")
             return 1
+        if run_id is None:
+            return 1
     finally:
         conn.close()
     mode_text = "週次（未分類・その他 / その他だけ）" if args.mode == "weekly" else "全件チェック"
-    print(f"分類の試し（{mode_text}、実行番号 {run_id}）: 対象 {summary['targets']} 件。Zaim には書き込んでいません。")
+    if args.dry_run:
+        print(f"分類の試し（{mode_text}、実行番号 {run_id}）: 対象 {summary['targets']} 件。Zaim には書き込んでいません。")
+    else:
+        print(f"分類（{mode_text}、実行番号 {run_id}）: 対象 {summary['targets']} 件。")
     for key, text in STATUS_TEXT.items():
         if summary[key] or key != "no_rule":
             print(f"  {text}: {summary[key]} 件")
@@ -215,8 +251,91 @@ def cmd_classify(args: argparse.Namespace) -> int:
         u = summary["usage"]
         print(f"Claude の使用量: {u['requests']} 回、入力 {u['input_tokens']}・出力 {u['output_tokens']}・"
               f"キャッシュ読み込み {u['cache_read_tokens']} トークン、費用 約 {u['cost_jpy']:.2f} 円")
+    if "write" in summary:
+        w = summary["write"]
+        print(f"Zaim への書き込み: 書き換えた {w.get('written', 0)} 件、"
+              f"前回の同期のあとに変わっていたため飛ばした {w.get('skipped_changed', 0)} 件、"
+              f"以前に書き換えたため除いた {w['skipped_previous']} 件、上限を超えて次回に回した {w['over_limit']} 件")
+        if w["targets"] and not w["confirmed"]:
+            print("書き込みはしませんでした。")
+        if w.get("written"):
+            print(f"取り消すには: python -m zaim_tool undo --run {run_id}")
     print(f"結果の一覧: {path}")
-    print("（家計のデータが入っているので、共有しないでください。上の件数は共有してかまいません）")
+    print("（家計のデータが入っているので、外には出さないでください）")
+    return 0
+
+
+def _classify_write(conn, rules, args, judge_ai, rules_text, guidelines, confirm):
+    """classify の書き込み（dry-run ではないとき）。戻り値は (要約, CSV, 実行番号)。止めたときは実行番号が None。"""
+    from zaim_tool import browser as zb
+    from zaim_tool.apply import MAX_WRITES, WriteStopped, iter_judgment_lines, run_apply
+    from zaim_tool.rules import genre_lookup
+    from zaim_tool.zaim_web import ZaimWebError
+
+    names = {gid: key for key, gid in genre_lookup(conn).items()}
+
+    def confirm_write(targets, previous) -> bool:
+        print()
+        print(f"Zaim のジャンルを書き換える明細: {len(targets)} 件"
+              + (f"（1回の上限 {MAX_WRITES} 件。残りは次回）" if len(targets) >= MAX_WRITES else ""))
+        for line in iter_judgment_lines(targets, names):
+            print(line)
+        if previous:
+            print(f"（以前にツールが書き換えた明細 {previous} 件は、書き換えません）")
+        if args.yes:
+            return True
+        return input("書き込みますか？ (y/N): ").strip().lower() == "y"
+
+    try:
+        summary, path, run_id = run_apply(
+            conn, rules, args.mode, SYNC_START, _zaim_session(args.headless), confirm_write,
+            judge_ai, rules_text, guidelines, rejudge=args.rejudge, confirm=confirm,
+        )
+    except WriteStopped as e:
+        run = conn.execute("SELECT id FROM runs WHERE kind = 'classify' ORDER BY id DESC LIMIT 1").fetchone()
+        print(f"書き込みを途中で止めました（実行番号 {run['id']}）: {e}")
+        print(f"ここまでに書き換えた分を取り消すには: python -m zaim_tool undo --run {run['id']}")
+        return {}, "", None
+    except (ConfigError, zb.LoginError, ZaimWebError) as e:
+        print(f"Zaim に書き込めませんでした: {e}")
+        print("書き換えた分があれば、python -m zaim_tool undo --run <実行番号> で取り消せます。")
+        return {}, "", None
+    return summary, path, run_id
+
+
+def cmd_undo(args: argparse.Namespace) -> int:
+    from zaim_tool import browser as zb
+    from zaim_tool.apply import MAX_WRITES, WriteStopped, run_undo, undo_targets
+    from zaim_tool.zaim_web import ZaimWebError
+
+    conn = _open_db()
+    if conn is None:
+        return 1
+    try:
+        changes = undo_targets(conn, run_id=args.run, change_id=args.change)
+        target_text = f"run {args.run}" if args.run is not None else f"change {args.change}"
+        if not changes:
+            print(f"取り消せる書き換えがありません（{target_text}）。確かめが済んだ書き換えだけを取り消せます。")
+            return 1
+        print(f"取り消す書き換え: {len(changes)} 件（{target_text}）"
+              + (f"。1回の上限 {MAX_WRITES} 件のため、残りはもう一度実行してください" if len(changes) > MAX_WRITES else ""))
+        print("今のジャンルがツールの付けたジャンルのままのものだけを、元のジャンルに戻します。")
+        if not args.yes and input("取り消しますか？ (y/N): ").strip().lower() != "y":
+            print("取り消しませんでした。")
+            return 0
+        try:
+            summary, run_id = run_undo(conn, changes, SYNC_START, _zaim_session(args.headless), target_text)
+        except WriteStopped as e:
+            print(f"取り消しを途中で止めました: {e}")
+            return 1
+        except (ConfigError, zb.LoginError, ZaimWebError) as e:
+            print(f"取り消せませんでした: {e}")
+            return 1
+    finally:
+        conn.close()
+    print(f"取り消しました（実行番号 {run_id}）: 戻した {summary.get('undone', 0)} 件、"
+          f"すでに元のジャンルだった {summary.get('already', 0)} 件、人が直していたため飛ばした {summary.get('skipped_changed', 0)} 件、"
+          f"画面で選べないジャンルのため飛ばした {summary.get('skipped_unknown', 0)} 件")
     return 0
 
 
@@ -283,14 +402,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_report.add_argument("--output", metavar="PATH", help=f"出力先（既定: {REPORT_PATH.relative_to(REPORT_PATH.parents[1])}）")
     p_report.set_defaults(func=cmd_report)
 
-    p_cls = sub.add_parser("classify", help="支出をルールと Claude で分類する（いまは --dry-run のみ）")
+    p_cls = sub.add_parser("classify", help="支出をルールと Claude で分類し、Zaim に書き込む")
     p_cls.add_argument("--mode", choices=("weekly", "full"), default="weekly",
                        help="weekly: 未分類・その他 / その他だけ（既定） / full: すべての支出")
     p_cls.add_argument("--dry-run", action="store_true", help="Zaim に書き込まず、判定の結果だけを出す")
     p_cls.add_argument("--no-ai", action="store_true", help="Claude を使わず、ルールだけで判定する")
     p_cls.add_argument("--rejudge", action="store_true", help="前回の Claude の判定を使い回さず、判定し直す")
-    p_cls.add_argument("--yes", action="store_true", help="Claude に送る前の確認を省く")
+    p_cls.add_argument("--yes", action="store_true", help="Claude に送る前と、Zaim に書き込む前の確認を省く")
+    p_cls.add_argument("--headless", action="store_true", help="ブラウザの画面を表示しない（書き込むとき）")
     p_cls.set_defaults(func=cmd_classify)
+
+    p_undo = sub.add_parser("undo", help="classify の書き換えを取り消す")
+    target = p_undo.add_mutually_exclusive_group(required=True)
+    target.add_argument("--run", type=int, metavar="実行番号", help="その実行の書き換えをすべて取り消す")
+    target.add_argument("--change", type=int, metavar="記録の番号", help="1件の書き換えだけを取り消す")
+    p_undo.add_argument("--yes", action="store_true", help="取り消す前の確認を省く")
+    p_undo.add_argument("--headless", action="store_true", help="ブラウザの画面を表示しない")
+    p_undo.set_defaults(func=cmd_undo)
 
     p_rules = sub.add_parser("rules", help="ルールの確認・下書き・ジャンルの一覧")
     p_rules.add_argument("action", choices=("check", "draft", "genres"),
