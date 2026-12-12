@@ -7,13 +7,17 @@ from playwright.sync_api import sync_playwright
 
 from zaim_tool.zaim_web import find_row
 
-# 300 行のうち、見えている行だけを置く一覧（Zaim の SearchResult の list と同じ作り）
+# 300 行のうち、見えている行だけを置く一覧（Zaim の SearchResult の list と同じ作り。
+# 見出しの行の下に、行を入れる枠があり、スクロールするのはその枠）
 VIRTUAL_LIST = """
-<div class="SearchResult-module__list___x" id="list" style="height:300px; overflow:auto; position:relative">
-  <div id="inner" style="height:12000px; position:relative"></div>
+<div class="SearchResult-module__list___x" style="height:335px; overflow-y:scroll">
+  <div style="height:35px">見出し</div>
+  <div id="scroller" style="height:300px; overflow:auto; position:relative">
+    <div id="inner" style="height:12000px; position:relative"></div>
+  </div>
 </div>
 <script>
-  const list = document.getElementById('list'), inner = document.getElementById('inner');
+  const list = document.getElementById('scroller'), inner = document.getElementById('inner');
   function render() {
     const first = Math.floor(list.scrollTop / 40), last = first + 10;
     inner.innerHTML = '';

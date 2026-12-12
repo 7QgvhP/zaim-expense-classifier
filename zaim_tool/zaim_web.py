@@ -126,13 +126,21 @@ def parse_masters(html: str) -> dict[str, Any]:
 # ---- 画面の操作（ジャンルの書き換え） ----
 
 # 一覧（SearchResult の list）は、見えている行だけを画面に置く作り（仮想スクロール）なので、
-# 目的の行が出てくるまで少しずつスクロールする。一覧の枠と、ページ全体の両方を試す
+# 目的の行が出てくるまで少しずつスクロールする。
+# スクロールするのは list そのものではなく、その中の、中身が枠より高い要素（見出しの行の下にある、行を入れる枠）。
+# 見つからなければ、ページ全体をスクロールする
 _SCROLL_JS = """() => {
-  const el = document.querySelector('[class*="SearchResult-module__list"]');
-  if (el && el.scrollHeight > el.clientHeight + 1) {
-    const before = el.scrollTop;
-    el.scrollTop = before + Math.max(el.clientHeight * 0.8, 100);
-    if (el.scrollTop !== before) return true;
+  const list = document.querySelector('[class*="SearchResult-module__list"]');
+  if (list) {
+    const boxes = [list, ...list.querySelectorAll('*')].filter(el => {
+      const y = getComputedStyle(el).overflowY;
+      return (y === 'auto' || y === 'scroll') && el.scrollHeight > el.clientHeight + 1;
+    });
+    for (const el of boxes) {
+      const before = el.scrollTop;
+      el.scrollTop = before + Math.max(el.clientHeight * 0.8, 100);
+      if (el.scrollTop !== before) return true;
+    }
   }
   const before = window.scrollY;
   window.scrollBy(0, Math.max(window.innerHeight * 0.8, 100));
