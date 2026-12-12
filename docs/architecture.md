@@ -9,6 +9,8 @@ flowchart LR
     CLI --> C[classify.py]
     CLI --> RU[rules.py]
     CLI --> AP[apply.py<br/>書き込み・取り消し]
+    TS[(タスク スケジューラ<br/>毎週日曜 9:00)] --> WK[weekly.py] --> CLI
+    WK --> N[notify.py<br/>Windows の通知]
     AP --> C
     AP --> W
     AP --> S
@@ -28,7 +30,7 @@ flowchart LR
 
 | パス | 責務 |
 |---|---|
-| `zaim_tool/cli.py` | コマンドの入口（`sync`、`report`、`classify`、`undo`、`rules`） |
+| `zaim_tool/cli.py` | コマンドの入口（`sync`、`report`、`classify`、`undo`、`rules`、`weekly`、`schedule`） |
 | `zaim_tool/config.py` | `.env` の読み込みと、フォルダの場所・同期の範囲の定義 |
 | `zaim_tool/browser.py` | くふうID でのログインと、ログイン状態（`data/session/state.json`）の保存・再利用 |
 | `zaim_tool/zaim_web.py` | Zaim の画面が裏でやり取りするデータの読み取りと比較、画面の操作でのジャンルの書き換え。調査で分かった通信の一覧もここに書いてある |
@@ -39,6 +41,9 @@ flowchart LR
 | `zaim_tool/classify.py` | 分類の判定（対象・ルール・Claude）と dry-run、ルールの下書き |
 | `zaim_tool/apply.py` | 判定の結果の Zaim への書き込みと、取り消し（`undo`） |
 | `zaim_tool/ai_judge.py` | Claude での判定（プロンプト・答えの形・費用） |
+| `zaim_tool/weekly.py` | 週次の自動実行（`sync`・`classify`・`report` のコマンドを順に呼び、出力を `data/logs/` に残し、結果を通知する） |
+| `zaim_tool/notify.py` | Windows の通知（PowerShell から WinRT の通知の機能を呼ぶ） |
+| `zaim_tool/schedule.py` | タスク スケジューラへの登録（タスクの定義の XML を作り、`schtasks` に渡す） |
 | `zaim_tool/csv_inspect.py`、`html_mask.py`、`structure.py` | 検証用の部品（CSV の集計、画面の HTML の伏せ字、通信の中身から項目名と型だけを取り出す処理） |
 | `tools/` | フェーズ0の検証スクリプトと、CSV との照合 |
 | `rules/` | 分類のルールと方針 |

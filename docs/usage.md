@@ -66,6 +66,23 @@ python -m zaim_tool undo --change 345               # 1件の書き換えだけ�
 - ルールにしにくい分類の方針は、`rules/guidelines.md` に文章で書く（Claude が判定のときに読む）。
 - 結果の一覧（`data/classify/` の CSV）は家計のデータを含むので、Git に入れない。開発で Claude が読むのは構わない（範囲は `CLAUDE.md`）。
 
+### 週次の分類を自動で動かす
+
+```powershell
+python -m zaim_tool schedule notify-test   # 通知が出るかを試す
+python -m zaim_tool schedule install       # 毎週日曜 9:00 に weekly を動かすように登録する
+python -m zaim_tool schedule status        # 次の実行日時と、前回の結果
+python -m zaim_tool schedule run           # 登録したタスクを、今すぐ動かす（動作の確認）
+python -m zaim_tool schedule remove        # 登録を外す
+python -m zaim_tool weekly                 # 週次の実行を、この場で動かす（タスクが動かすのと同じ）
+```
+
+- `weekly` は、同期 → 分類と書き込み（確認なし）→ レポート → 通知、の順に動く。ブラウザの画面は出ない。
+- 終わると、画面の右下に通知が出る。押すとレポートが開く。確認待ちがあれば、レポートの「分類ログ」で見て、Zaim の画面で手で分類する。
+- 書き換えを取り消すときは、レポートの「分類ログ」の「実行」の番号を `undo --run` に渡す。
+- 失敗の詳細は `data/logs/weekly-日時.log` にある。ログインで止まったときは、`python -m zaim_tool sync` を画面ありで実行して、ログインし直す。
+- 登録は `.venv` の Python の場所と、このフォルダの場所を使う。フォルダを移したら、`schedule install` をやり直す。
+
 ## ユースケース別の手順
 
 ### 同期の結果を、Zaim の CSV と照らし合わせる
@@ -107,3 +124,5 @@ Zaim API は 2026-12-07 に提供が終わる（[お知らせ](https://content.z
 | 同期で、消えた明細に削除の印が付かない | 同じ月の明細が半分より多く（5件以上）消えて見えたため、取得の失敗を疑って印を付けていない。もう一度同期する |
 | 全件チェックで、Claude に送る前に止まる | 費用の確認。内容を見て進めるか、`--yes` を付ける |
 | 確認待ちのものが、毎回判定し直されない | 前回の判定を使い回している。判定し直すには `--rejudge` |
+| 週次の通知が来ない | `schedule status` で、前回の実行の結果を見る。PC がログオンしていない・ネットにつながっていないと動かない。通知そのものは `schedule notify-test` で試せる（Windows の設定で通知が切れていないかも確かめる） |
+| 週次の通知に「同期: … ログインできませんでした」と出る | ログインの期限が切れたか、追加の認証が出た。`python -m zaim_tool sync` を画面ありで実行して、ログインし直す |

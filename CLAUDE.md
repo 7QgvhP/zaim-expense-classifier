@@ -3,11 +3,11 @@
 コミットの書式、バージョン、タグ、CHANGELOG の規約（全プロジェクト共通）は、ここには書かない。このファイルは、このリポジトリ固有の事実だけを書く。
 
 ## 概要
-Zaim の入出金データを取得して分析用の HTML を作り、支出をルールと Claude で自動分類する、個人用の Windows ツール。フェーズ3（分類。ルールと Claude での判定、Zaim への書き込みと undo、レポートの分類ログ）まで完了。次はフェーズ4（週次の自動実行と通知）。段階の一覧は [docs/spec.md](docs/spec.md#開発の段階)。
+Zaim の入出金データを取得して分析用の HTML を作り、支出をルールと Claude で自動分類する、個人用の Windows ツール。フェーズ4（週次の自動実行と Windows の通知）まで完了。次はフェーズ5（全件チェックでの書き込み）。段階の一覧は [docs/spec.md](docs/spec.md#開発の段階)。
 
 ## 技術スタックと主要ディレクトリ
 - Python 3.12、仮想環境は `.venv`（venv ＋ `requirements.txt`）。Playwright、plotly、PyYAML、anthropic、python-dotenv。
-- `zaim_tool/`: 本体のパッケージ（`cli.py` コマンドの入口、`sync.py` 同期、`report.py` レポート、`classify.py` 分類、`apply.py` 書き込みと取り消し、`ai_judge.py` Claude での判定、`rules.py` ルール、`db.py` DB、`zaim_web.py` Zaim の画面のデータの読み取り、`browser.py` ログイン）
+- `zaim_tool/`: 本体のパッケージ（`cli.py` コマンドの入口、`sync.py` 同期、`report.py` レポート、`classify.py` 分類、`apply.py` 書き込みと取り消し、`ai_judge.py` Claude での判定、`weekly.py` 週次の自動実行、`notify.py` 通知、`schedule.py` タスク スケジューラへの登録、`rules.py` ルール、`db.py` DB、`zaim_web.py` Zaim の画面のデータの読み取り、`browser.py` ログイン）
 - `rules/`: 分類のルール（`rules.yaml`）と方針（`guidelines.md`）。お店の名前が入るが Git に入れる（リポジトリは非公開）。下書き（`rules.draft.yaml`）は入れない。
 - `tools/`: フェーズ0の検証スクリプトと、CSV との照合（`python -m tools.<名前>`）
 - `tests/`: 標準の unittest によるテスト
@@ -22,7 +22,7 @@ Zaim の入出金データを取得して分析用の HTML を作り、支出を
 - 実際の家計データの扱い（利用者が 2026-12-10 に決めた範囲）:
   - Claude が実行してよい（Zaim に接続せず、費用もかからない）: `report`、`rules check`、`rules draft`、`rules genres`、`classify --dry-run --no-ai`。
   - Claude が直接読んでよい: 分類の結果の CSV（`data/classify/`）と、上のコマンドの出力。
-  - 利用者が実行する: `sync`、`tools.*`（Zaim の実アカウントにログインする）、Zaim への書き込みと取り消し、Claude API を使う分類（`--no-ai` の無い `classify`。費用がかかる）。
+  - 利用者が実行する: `sync`、`tools.*`（Zaim の実アカウントにログインする）、Zaim への書き込みと取り消し、Claude API を使う分類（`--no-ai` の無い `classify`。費用がかかる）、`weekly`、`schedule`（`notify-test` を除く。タスク スケジューラを変える）。
 - ※ 自動対応でコマンドを実行するには、dev-hub の `tools\claude-auto\config.ps1` の `$ExtraTools` で許可が必要。
 
 ## コーディング規約

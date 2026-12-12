@@ -57,6 +57,8 @@
 | `undo` | `--yes` | 取り消す前の確認を省く | フラグ | オフ | いいえ |
 | `undo` | `--headless` | ブラウザの画面を表示しない | フラグ | オフ | いいえ |
 | `rules` | `check` / `draft` / `genres` | ルールの確認 / 下書きの作成 / ジャンルの一覧 | 文字列（位置引数） | なし | はい |
+| `weekly` | `--no-notify` | Windows の通知を出さない | フラグ | オフ | いいえ |
+| `schedule` | `install` / `remove` / `status` / `run` / `notify-test` | タスクの登録 / 削除 / 状態 / 今すぐ実行 / 通知の試し | 文字列（位置引数） | なし | はい |
 
 検証用のスクリプト（`python -m tools.<名前>`）のオプションは、[usage.md](usage.md#フェーズ0の検証手順) を参照。
 
@@ -77,3 +79,7 @@
 | `WRITE_WAIT_MS` | `zaim_tool/apply.py` | 書き込み1件ごとにあける間隔（ミリ秒） | `3000` |
 | `DRAFT_MIN_COUNT` / `DRAFT_MIN_SHARE` | `zaim_tool/classify.py` | ルールの下書きにする条件 | `3` / `0.8` |
 | `SUSPICIOUS_MIN` / `SUSPICIOUS_RATIO` | `zaim_tool/sync.py` | 削除の印を付けない条件（件数・割合） | `5` / `0.5` |
+| `TASK_NAME` | `zaim_tool/schedule.py` | タスク スケジューラのタスク名 | `zaim-expense-classifier-weekly` |
+| `DAY_OF_WEEK` / `START_TIME` | `zaim_tool/schedule.py` | 週次の自動実行の曜日と時刻（変えたら `schedule install` をやり直す） | `Sunday` / `09:00:00` |
+| `TIME_LIMIT` | `zaim_tool/schedule.py` | 1回の実行の時間の上限 | `PT2H`（2時間） |
+| `LOG_DIR` / `KEEP_LOGS` | `zaim_tool/weekly.py` | 週次の実行の記録の場所と、残す数 | `data/logs` / `30` |
