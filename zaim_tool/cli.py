@@ -3,7 +3,8 @@
 いまあるコマンド:
   sync      Zaim の明細を取得して DB に保存する
   report    DB から分析用の HTML レポートを作る（Zaim には接続しない）
-  classify  支出をルールと Claude で分類し、Zaim に書き込む（--dry-run で書き込まずに試す）
+  classify  支出をルールと Claude で分類し、Zaim に書き込む（--dry-run で書き込まずに試す。
+            全件チェックは、試しの CSV で印を付けた明細を --from-csv で書き込む）
   undo      classify の書き換えを取り消す
   rules     ルールの確認（check）、下書きづくり（draft）、ジャンルの一覧（genres）
   weekly    週次の自動実行（同期 → 分類と書き込み → レポート → 通知）。タスク スケジューラから使う
@@ -178,9 +179,26 @@ def cmd_classify(args: argparse.Namespace) -> int:
     from zaim_tool.classify import STATUS_TEXT, month_cost_jpy, run_dry
     from zaim_tool.rules import GUIDELINES_PATH, RULES_PATH
 
-    if not args.dry_run and args.mode != "weekly":
-        print("Zaim に書き込めるのは週次だけです。全件チェックは --dry-run を付けて実行してください"
-              "（書き込みはフェーズ5で加えます）。")
+    marked = None
+    if args.from_csv:
+        from pathlib import Path
+
+        from zaim_tool.classify import read_marked_csv
+
+        if args.dry_run or args.mode != "full":
+            print("--from-csv は、--mode full と一緒に、--dry-run を付けずに使ってください。")
+            return 2
+        try:
+            marked = read_marked_csv(Path(args.from_csv))
+        except (OSError, ValueError) as e:
+            print(f"CSV を読めませんでした: {e}")
+            return 2
+        if not marked:
+            print("「書き込む」の列に印（1 など）が付いた行がありません。書き込む明細に印を付けてください。")
+            return 1
+    elif not args.dry_run and args.mode == "full":
+        print("全件チェックは、まず --dry-run で結果の CSV を作り、書き込む明細の「書き込む」の列に 1 を入れてから、"
+              "--from-csv <CSV> で書き込みます。")
         return 2
     conn = _open_db()
     if conn is None:
@@ -190,7 +208,8 @@ def cmd_classify(args: argparse.Namespace) -> int:
         if rules is None:
             return 1
         judge_ai = None
-        if not args.no_ai:
+        # CSV の印で書き込むときは、Claude に送らない（試しのときの判定を使い回す。費用はかからない）
+        if not args.no_ai and marked is None:
             judge_ai = _make_claude_judge(conn)
             if judge_ai is None:
                 print("Claude を使わずにルールだけで試すには、--no-ai を付けてください。")
@@ -217,7 +236,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
                 )
             else:
                 summary, path, run_id = _classify_write(conn, rules, args, judge_ai, rules_text, guidelines,
-                                                                 confirm)
+                                                        confirm, marked)
         except Exception as e:  # API の失敗など。判定済みの分は記録してある
             import anthropic
 
@@ -258,16 +277,23 @@ def cmd_classify(args: argparse.Namespace) -> int:
         print(f"Zaim への書き込み: 書き換えた {w.get('written', 0)} 件、"
               f"前回の同期のあとに変わっていたため飛ばした {w.get('skipped_changed', 0)} 件、"
               f"以前に書き換えたため除いた {w['skipped_previous']} 件、上限を超えて次回に回した {w['over_limit']} 件")
+        if "marked" in w:
+            print(f"CSV で印を付けた明細: {w['marked']} 件（うち、状況が変わっていたため書き込まなかった {w['skipped_marked']} 件）")
+        if w["over_limit"] and "marked" in w:
+            print("残りは、同じ CSV でもう一度実行すると書き込みます（書き換えた明細は飛ばします）。")
         if w["targets"] and not w["confirmed"]:
             print("書き込みはしませんでした。")
         if w.get("written"):
             print(f"取り消すには: python -m zaim_tool undo --run {run_id}")
     print(f"結果の一覧: {path}")
     print("（家計のデータが入っているので、外には出さないでください）")
+    if args.dry_run and args.mode == "full" and summary.get("change"):
+        print("書き込むには、この CSV の「書き込む」の列に、書き込む明細だけ 1 を入れて保存し、次を実行してください:")
+        print(f"  python -m zaim_tool classify --mode full --from-csv \"{path}\"")
     return 0
 
 
-def _classify_write(conn, rules, args, judge_ai, rules_text, guidelines, confirm):
+def _classify_write(conn, rules, args, judge_ai, rules_text, guidelines, confirm, marked=None):
     """classify の書き込み（dry-run ではないとき）。戻り値は (要約, CSV, 実行番号)。止めたときは実行番号が None。"""
     from zaim_tool import browser as zb
     from zaim_tool.apply import MAX_WRITES, WriteStopped, iter_judgment_lines, run_apply
@@ -291,7 +317,7 @@ def _classify_write(conn, rules, args, judge_ai, rules_text, guidelines, confirm
     try:
         summary, path, run_id = run_apply(
             conn, rules, args.mode, SYNC_START, _zaim_session(args.headless), confirm_write,
-            judge_ai, rules_text, guidelines, rejudge=args.rejudge, confirm=confirm,
+            judge_ai, rules_text, guidelines, rejudge=args.rejudge, confirm=confirm, marked=marked,
         )
     except WriteStopped as e:
         run = conn.execute("SELECT id FROM runs WHERE kind = 'classify' ORDER BY id DESC LIMIT 1").fetchone()
@@ -439,6 +465,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_cls.add_argument("--rejudge", action="store_true", help="前回の Claude の判定を使い回さず、判定し直す")
     p_cls.add_argument("--yes", action="store_true", help="Claude に送る前と、Zaim に書き込む前の確認を省く")
     p_cls.add_argument("--headless", action="store_true", help="ブラウザの画面を表示しない（書き込むとき）")
+    p_cls.add_argument("--from-csv", metavar="CSV",
+                       help="全件チェックで、--dry-run の結果の CSV の「書き込む」に印を付けた明細だけを書き込む")
     p_cls.set_defaults(func=cmd_classify)
 
     p_undo = sub.add_parser("undo", help="classify の書き換えを取り消す")

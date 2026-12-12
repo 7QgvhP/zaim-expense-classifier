@@ -93,6 +93,9 @@ sequenceDiagram
     participant W as zaim_web.py
     participant DB as zaim.db
     AP->>C: dry-run と同じ判定（対象・ルール・Claude）
+    opt 全件チェック（--from-csv）
+        AP->>C: CSV の印の明細だけに絞る（試しのあとに変わったものは飛ばす）
+    end
     AP->>DB: 以前に書き換えた明細（changes）を除く
     AP->>AP: 件数を見せて確認（--yes で省く）
     loop 1件ずつ（50件まで、3秒間隔）

@@ -31,3 +31,4 @@
 | [0006](0006-sync-from-2025.md) | 同期の対象を 2025-01-01 以降にする | Accepted | 2026-11-03 |
 | [0007](0007-safe-genre-writes.md) | Zaim への書き込みは1件ずつ確かめ、ツールが書き換えた明細は二度と書き換えない | Accepted | 2026-12-12 |
 | [0008](0008-weekly-task-scheduler-and-toast.md) | 週次の自動実行はタスク スケジューラで動かし、確認なしで書き込み、Windows の通知で知らせる | Accepted | 2026-12-13 |
+| [0009](0009-full-check-writes-from-marked-csv.md) | 全件チェックは、試しの CSV で利用者が印を付けた明細だけを書き込む | Accepted | 2026-12-13 |

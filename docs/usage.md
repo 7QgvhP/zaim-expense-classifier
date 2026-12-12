@@ -52,6 +52,8 @@ python -m zaim_tool classify --dry-run              # 週次: 「未分類」「
 python -m zaim_tool classify --mode full --dry-run  # 全件チェック（書き込まない）
 python -m zaim_tool classify --dry-run --no-ai      # Claude を使わず、ルールだけで判定
 python -m zaim_tool classify                        # 週次: 判定して、Zaim に書き込む（書き込む前に確認する）
+python -m zaim_tool classify --mode full --from-csv data\classify\<日時>_full_dryrun.csv
+                                                    # 全件チェック: CSV で印を付けた明細だけを書き込む
 python -m zaim_tool undo --run 12                   # 実行番号 12 の書き換えを取り消す
 python -m zaim_tool undo --change 345               # 1件の書き換えだけを取り消す
 ```
@@ -61,6 +63,19 @@ python -m zaim_tool undo --change 345               # 1件の書き換えだけ�
 - 書き込みが途中で止まったときは、表示された理由を確かめる。止まった明細は、元に戻すことを1回試している。戻せなかったときは、表示されたジャンルに Zaim の画面で戻す。
 - 初めて書き込むときは、まず対象が1件だけのときに試し、Zaim の画面で結果を確かめるとよい。
 - 「一覧の中に見つかりませんでした」で止まるときは、`python -m tools.check_list --month YYYYMM --id 明細の番号` で、一覧の画面で行を探せるかを調べる（読み取るだけ。結果は `data/phase0/check_list.txt` に保存され、値を含まないので共有してかまわない）。
+
+### 全件チェックで書き込む
+
+すでに付いているジャンルも含めて見直し、選んだ明細だけを書き換える。
+
+1. `python -m zaim_tool sync` で最新の明細を取り込む。
+2. `python -m zaim_tool classify --mode full --dry-run` で判定する。Claude に送る前に、件数と費用の見込みを見て確認する。
+3. 表示された CSV を Excel で開き、判定が「変える」の行を見る。書き換えてよい明細だけ、先頭の「書き込む」の列に `1` を入れて保存する。
+4. 最後に表示された `python -m zaim_tool classify --mode full --from-csv "<CSV>"` を実行する。件数とジャンルの変わり方を見て、`y` で書き込む。
+5. 50件を超えたときは、同じコマンドをもう一度実行する。
+
+- 印を付けてから時間がたち、同期やルールの変更で状況が変わった明細は、書き込まずに理由が表示される。必要なら、2. からやり直す。
+- 取り消しは、週次と同じく `undo --run <実行番号>`。
 
 - `rules draft` の下書き（`rules/rules.draft.yaml`）は Git に入れない。確かめて、使うものだけを `rules/rules.yaml` に写す。
 - ルールにしにくい分類の方針は、`rules/guidelines.md` に文章で書く（Claude が判定のときに読む）。
@@ -123,6 +138,8 @@ Zaim API は 2026-12-07 に提供が終わる（[お知らせ](https://content.z
 | ログインで止まる、CAPTCHA や追加認証が出る | 画面の案内に従って手動でログインする（`--headless` では手動ログインを待たないので外す） |
 | 同期で、消えた明細に削除の印が付かない | 同じ月の明細が半分より多く（5件以上）消えて見えたため、取得の失敗を疑って印を付けていない。もう一度同期する |
 | 全件チェックで、Claude に送る前に止まる | 費用の確認。内容を見て進めるか、`--yes` を付ける |
+| 「CSV の印に問題があります」 | 表示された行の「書き込む」の値を、`1` などに直す。判定が「変える」ではない行の印は消す |
+| 「全件チェックは、まず --dry-run で…」 | 全件チェックは、試しの CSV で印を付けてから `--from-csv` で書き込む |
 | 確認待ちのものが、毎回判定し直されない | 前回の判定を使い回している。判定し直すには `--rejudge` |
 | 週次の通知が来ない | `schedule status` で、前回の実行の結果を見る。PC がログオンしていない・ネットにつながっていないと動かない。通知そのものは `schedule notify-test` で試せる（Windows の設定で通知が切れていないかも確かめる） |
 | 週次の通知に「同期: … ログインできませんでした」と出る | ログインの期限が切れたか、追加の認証が出た。`python -m zaim_tool sync` を画面ありで実行して、ログインし直す |

@@ -1,6 +1,7 @@
 """段階 3c（Zaim への書き込みと取り消し）のテスト。ブラウザの代わりに、偽物の Zaim を使う。"""
 
 import copy
+import csv
 import json
 import tempfile
 import unittest
@@ -106,7 +107,7 @@ class ApplyTest(unittest.TestCase):
             self.waits += 1
         yield Session(self.zaim, wait)
 
-    def run_apply(self, answer=True, mode="weekly"):
+    def run_apply(self, answer=True, mode="weekly", marked=None):
         asked = []
 
         def confirm_write(targets, previous):
@@ -114,7 +115,7 @@ class ApplyTest(unittest.TestCase):
             return answer
 
         summary, path, run_id = run_apply(self.conn, self.rules, mode, START, self.session, confirm_write,
-                                          log=lambda s: None)
+                                          log=lambda s: None, marked=marked)
         return summary, run_id, asked
 
     def genre_label(self, money_id):
@@ -162,9 +163,85 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(self.changes(), [])
         self.assertFalse(summary["write"]["confirmed"])
 
-    def test_全件チェックは書き込めない(self):
+    def test_全件チェックは印が無ければ書き込めない(self):
         with self.assertRaises(ValueError):
             self.run_apply(mode="full")
+        with self.assertRaises(ValueError):
+            self.run_apply(mode="weekly", marked=[])
+
+    # ---- 全件チェック（フェーズ5）: 試しの CSV で印を付けた明細だけを書き込む ----
+
+    def dry_csv(self, marks, encoding="utf-8-sig"):
+        """全件チェックの試しをして、結果の CSV の「書き込む」に印を付ける（marks: {明細ID: 印}）。"""
+        _, path, _ = classify.run_dry(self.conn, self.rules, "full", START.isoformat(), log=lambda s: None)
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.reader(f))
+        self.assertEqual(rows[0][0], classify.MARK_COLUMN)
+        for r in rows[1:]:
+            r[0] = marks.get(int(r[1]), "")
+        with path.open("w", encoding=encoding, newline="") as f:
+            csv.writer(f).writerows(rows)
+        return path
+
+    def test_全件チェックは印を付けた明細だけ書き込む(self):
+        marked = classify.read_marked_csv(self.dry_csv({1: "1"}))
+        self.assertEqual([(m.money_id, m.now, m.new) for m in marked], [(1, ("その他", "その他"), ("食費", "食料品"))])
+        summary, run_id, asked = self.run_apply(mode="full", marked=marked)
+        self.assertEqual(asked, [([1], 0)])
+        self.assertEqual(self.zaim.writes, [(1, "食費", "食料品")])
+        self.assertEqual((summary["write"]["marked"], summary["write"]["skipped_marked"]), (1, 0))
+        run = self.conn.execute("SELECT mode, status FROM runs WHERE id = ?", (run_id,)).fetchone()
+        self.assertEqual(tuple(run), ("full", "ok"))
+
+    def test_全件チェックはExcelで保存し直したCSVも読める(self):
+        marked = classify.read_marked_csv(self.dry_csv({1: "○", 2: "Y"}, encoding="cp932"))
+        self.assertEqual([m.money_id for m in marked], [1, 2])
+
+    def test_全件チェックはCSVのあとに変わった明細を書き込まない(self):
+        marked = classify.read_marked_csv(self.dry_csv({1: "1", 2: "1"}))
+        self.zaim.set_genre(2, 201, "日用雑貨", "消耗品")  # 試しのあとに、人が直して同期した
+        self.sync()
+        summary, _, _ = self.run_apply(mode="full", marked=marked)
+        self.assertEqual(self.zaim.writes, [(1, "食費", "食料品")])
+        self.assertEqual(summary["write"]["skipped_marked"], 1)
+
+    def test_全件チェックはルールが変わった明細を書き込まない(self):
+        marked = classify.read_marked_csv(self.dry_csv({1: "1"}))
+        self.rules = parse_rules(yaml.safe_load(
+            "- id: super\n  match: { field: store, equals: スーパーA }\n  category: 日用雑貨\n  subcategory: 消耗品"))
+        resolve_genres(self.rules, self.conn)
+        summary, _, asked = self.run_apply(mode="full", marked=marked)
+        self.assertEqual((self.zaim.writes, asked), ([], []))
+        self.assertEqual(summary["write"]["skipped_marked"], 1)
+
+    def test_全件チェックは同じCSVでもう一度実行すると残りを書き込む(self):
+        marked = classify.read_marked_csv(self.dry_csv({1: "1", 2: "1"}))
+        with mock.patch.object(apply, "MAX_WRITES", 1):
+            summary, _, _ = self.run_apply(mode="full", marked=marked)
+            self.assertEqual((summary["write"]["written"], summary["write"]["over_limit"]), (1, 1))
+            summary, _, asked = self.run_apply(mode="full", marked=marked)
+        self.assertEqual(asked, [([2], 1)])  # 書き換えた 1 は飛ばす
+        self.assertEqual(summary["write"]["skipped_marked"], 0)
+        self.assertEqual([w[0] for w in self.zaim.writes], [1, 2])
+
+    def test_全件チェックの印の書き間違いは止める(self):
+        with self.assertRaises(ValueError) as cm:
+            classify.read_marked_csv(self.dry_csv({1: "x"}))
+        self.assertIn("「x」", str(cm.exception))
+        with self.assertRaises(ValueError) as cm:
+            classify.read_marked_csv(self.dry_csv({3: "1"}))  # 謎の店はルールなし（「変える」ではない）
+        self.assertIn("判定が「変える」ではない", str(cm.exception))
+        self.assertEqual(classify.read_marked_csv(self.dry_csv({})), [])
+
+    def test_全件チェックのコマンドの誤った使い方(self):
+        from zaim_tool import cli
+
+        with mock.patch("builtins.print"):
+            self.assertEqual(cli.main(["classify", "--mode", "full"]), 2)  # 印の CSV なしでは書き込まない
+            self.assertEqual(cli.main(["classify", "--mode", "full", "--dry-run", "--from-csv", "a.csv"]), 2)
+            self.assertEqual(cli.main(["classify", "--from-csv", "a.csv"]), 2)  # 週次では使えない
+            self.assertEqual(cli.main(["classify", "--mode", "full", "--from-csv",
+                                       str(Path(self.tmp.name) / "none.csv")]), 2)  # 読めない
 
     def test_同期のあとに人が直したものは書き込まない(self):
         self.zaim.set_genre(1, 201, "日用雑貨", "消耗品")  # DB はまだ「その他 / その他」のまま

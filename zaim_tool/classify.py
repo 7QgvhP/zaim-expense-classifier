@@ -44,6 +44,9 @@ UNSORTED_PARAMS = (UNSORTED_LABEL, *CATCHALL_GENRE)
 # お店や品目では決まらず、利用者が選んで付けたものなので、全件チェックでも変えない
 PROTECTED_GENRES = (("娯楽", "交際"), ("娯楽", "自己投資"), ("その他", "仕事"))
 MODES = ("weekly", "full")
+# 結果の CSV で、全件チェックで書き込む明細に印を付ける列と、印として受け付ける値
+MARK_COLUMN = "書き込む"
+MARK_YES = frozenset({"1", "y", "yes", "o", "○", "◯", "はい"})
 # Claude に渡す、同じお店の過去のジャンルの数
 HISTORY_TOP = 3
 
@@ -251,23 +254,114 @@ def summarize(judgments: list[Judgment]) -> dict[str, Any]:
 
 
 def write_review_csv(judgments: list[Judgment], names: dict[int, tuple[str, str]], path: Path) -> Path:
-    """判定の結果を、確かめるための CSV にする（Excel で開けるよう BOM 付き）。家計のデータを含む。"""
+    """判定の結果を、確かめるための CSV にする（Excel で開けるよう BOM 付き）。家計のデータを含む。
+
+    先頭の「書き込む」の列は空にしておき、全件チェックで書き込む明細に、利用者が印を付ける（フェーズ5）。
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["明細ID", "日付", "金額", "お店", "品目", "メモ", "口座", "今のカテゴリ", "今のジャンル",
+        w.writerow([MARK_COLUMN, "明細ID", "日付", "金額", "お店", "品目", "メモ", "口座", "今のカテゴリ", "今のジャンル",
                     "判定", "判定方法", "ルール", "新しいカテゴリ", "新しいジャンル", "自信度", "理由"])
         for j in judgments:
             r = j.row
             category, label = names.get(j.genre_id, ("", "")) if j.genre_id is not None else ("", "")
             method = {"rule": "ルール", "claude": "Claude（前回の判定）" if j.reused else "Claude"}.get(j.source or "", "")
             w.writerow([
-                r["id"], r["date"], r["amount"], r["place"] or "", r["name"] or "", r["comment"] or "",
+                "", r["id"], r["date"], r["amount"], r["place"] or "", r["name"] or "", r["comment"] or "",
                 r["from_account"] or "", r["category_name"] or "", r["genre_label"] or "",
                 STATUS_TEXT[j.status], method, j.rule.id if j.rule else "", category, label,
                 "" if j.confidence is None else f"{j.confidence:.2f}", j.reason,
             ])
     return path
+
+
+@dataclass
+class MarkedRow:
+    """結果の CSV で、利用者が「書き込む」に印を付けた行。"""
+
+    money_id: int
+    now: tuple[str, str]     # 試しのときの（カテゴリ, ジャンル）
+    new: tuple[str, str]     # 書き込む（カテゴリ, ジャンル）
+
+
+def _read_csv_text(path: Path) -> str:
+    """CSV を読む。Excel で保存し直すと Shift_JIS になることがあるので、それも受け付ける。"""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp932")
+
+
+def read_marked_csv(path: Path) -> list[MarkedRow]:
+    """結果の CSV から、「書き込む」に印を付けた行を読む。
+
+    印は MARK_YES のどれか。空の行は書き込まない。それ以外の値や、「変える」以外の行への印は、
+    書き間違いの可能性があるので ValueError にする（どの行かを示す）。
+    """
+    reader = csv.DictReader(_read_csv_text(path).splitlines())
+    need = (MARK_COLUMN, "明細ID", "今のカテゴリ", "今のジャンル", "判定", "新しいカテゴリ", "新しいジャンル")
+    missing = [c for c in need if c not in (reader.fieldnames or [])]
+    if missing:
+        raise ValueError(f"CSV に {'・'.join(missing)} の列がありません（classify --dry-run で作った CSV を使ってください）")
+    out: list[MarkedRow] = []
+    problems: list[str] = []
+    seen: set[int] = set()
+    for line, r in enumerate(reader, start=2):
+        mark = (r[MARK_COLUMN] or "").strip()
+        if not mark:
+            continue
+        if mark.lower() not in MARK_YES:
+            problems.append(f"{line} 行目: 「書き込む」の値「{mark}」が分かりません（{' / '.join(sorted(MARK_YES))} のどれかにしてください）")
+            continue
+        if (r["判定"] or "").strip() != STATUS_TEXT["change"]:
+            problems.append(f"{line} 行目: 判定が「{STATUS_TEXT['change']}」ではない行に印が付いています")
+            continue
+        try:
+            money_id = int((r["明細ID"] or "").strip())
+        except ValueError:
+            problems.append(f"{line} 行目: 明細ID が数字ではありません")
+            continue
+        if money_id in seen:
+            problems.append(f"{line} 行目: 明細ID {money_id} が2回出てきます")
+            continue
+        seen.add(money_id)
+        out.append(MarkedRow(money_id, (r["今のカテゴリ"].strip(), r["今のジャンル"].strip()),
+                             (r["新しいカテゴリ"].strip(), r["新しいジャンル"].strip())))
+    if problems:
+        raise ValueError("CSV の印に問題があります。直してから、もう一度実行してください。\n" + "\n".join(problems))
+    return out
+
+
+def pick_marked(
+    judgments: list[Judgment], marked: list[MarkedRow], names: dict[int, tuple[str, str]],
+) -> tuple[list[Judgment], list[tuple[int, str]]]:
+    """印を付けた明細のうち、今も同じ判定のものを返す。戻り値は (書き込む判定, 飛ばした明細と理由)。
+
+    CSV を作ってから書き込むまでに、同期やルールの変更で状況が変わっていたら、書き込まない。
+    """
+    by_id = {j.row["id"]: j for j in judgments}
+    picked: list[Judgment] = []
+    skipped: list[tuple[int, str]] = []
+    for m in marked:
+        j = by_id.get(m.money_id)
+        if j is None:
+            skipped.append((m.money_id, "全件チェックの対象ではありません（削除された・品目が複数になった・優先する内訳に直したなど）"))
+            continue
+        now = (j.row["category_name"] or "", j.row["genre_label"] or "")
+        if now != m.now:
+            skipped.append((m.money_id, f"CSV を作ったあとに、ジャンルが「{' / '.join(now)}」に変わっていました"))
+            continue
+        if j.status != "change":
+            skipped.append((m.money_id, "今の判定では「変える」になりません（ルールや方針が変わった可能性があります）。"
+                                        "--dry-run で試し直してください"))
+            continue
+        if names.get(j.genre_id) != m.new:
+            skipped.append((m.money_id, "今の判定のジャンルが、CSV の新しいジャンルと違います。--dry-run で試し直してください"))
+            continue
+        picked.append(j)
+    return picked, skipped
 
 
 def month_cost_jpy(conn: sqlite3.Connection, month: str) -> float:

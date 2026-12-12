@@ -1,7 +1,8 @@
-"""判定の結果を Zaim に書き込む・書き込みを取り消す（段階 3c）。
+"""判定の結果を Zaim に書き込む・書き込みを取り消す（段階 3c、全件チェックはフェーズ5）。
 
 書き込みの決まり:
 - 書き込むのは「変える」（ルール、または自信度がしきい値以上の Claude の判定）だけ。確認待ちには触れない
+- 全件チェックでは、結果の CSV で利用者が印を付けた明細のうち、今も同じ判定のものだけを書き込む
 - ツールが一度書き換えた明細（changes に、書き換えた・取り消した記録がある明細）は、二度と自動では書き換えない
   （人が直したあとや、取り消したあとに、人とジャンルを取り合わないため）。
   書き換えに失敗した明細（failed）は、次の回にもう一度試す（書き込む直前に、前回の同期と同じ状態かを確かめるので、
@@ -30,7 +31,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from zaim_tool import ai_judge
-from zaim_tool.classify import Judgment, decide, error_summary, save_review
+from zaim_tool.classify import Judgment, MarkedRow, decide, error_summary, pick_marked, save_review
 from zaim_tool.db import finish_run, now_text, start_run
 from zaim_tool.rules import Rule, genre_lookup
 from zaim_tool.sync import sync
@@ -287,26 +288,45 @@ def run_apply(
     rejudge: bool = False,
     confirm: Callable[[int, float], bool] = lambda n, yen: True,
     log: Callable[[str], None] = print,
+    marked: list[MarkedRow] | None = None,
 ) -> tuple[dict[str, Any], Path, int]:
-    """判定して、Zaim に書き込む（週次だけ）。戻り値は (結果の要約, 結果の CSV, 実行番号)。
+    """判定して、Zaim に書き込む。戻り値は (結果の要約, 結果の CSV, 実行番号)。
 
+    週次は「変える」をすべて書き込む。全件チェック（full）は、利用者が結果の CSV で印を付けた明細（marked）のうち、
+    今も同じ判定のものだけを書き込む（利用者が付けたジャンルを、1件ずつ確かめずに上書きしないため）。
     confirm_write(書き込む判定, 以前に書き換えたため除いた件数) が False なら書き込まない。
     書き込みを止めたときは WriteStopped を投げる（実行の履歴には、それまでの結果を残す）。
     """
-    if mode != "weekly":
-        raise ValueError("Zaim に書き込めるのは週次（--mode weekly）だけです")
+    if mode == "full" and marked is None:
+        raise ValueError("全件チェックで書き込むには、結果の CSV で「書き込む」に印を付けた明細が必要です")
+    if mode != "full" and marked is not None:
+        raise ValueError("CSV の印で書き込むのは、全件チェック（--mode full）だけです")
     run_id = start_run(conn, "classify", mode)
     summary: dict[str, Any] = {}
     try:
         judgments, summary = decide(conn, run_id, rules, mode, start.isoformat(), judge_ai, rules_text,
                                     guidelines, rejudge, confirm, log)
         path = save_review(conn, judgments, mode, "apply")
-        targets, previous = write_targets(conn, judgments)
+        names = {gid: key for key, gid in genre_lookup(conn).items()}
+        chosen = judgments
+        skipped_marked: list[tuple[int, str]] = []
+        marked_previous = 0
+        if marked is not None:
+            # 以前に書き換えた明細（上限で次回に回した残りを、同じ CSV で書き込むときなど）は、先に除く
+            done = changed_before(conn)
+            left = [m for m in marked if m.money_id not in done]
+            marked_previous = len(marked) - len(left)
+            chosen, skipped_marked = pick_marked(judgments, left, names)
+            for money_id, why in skipped_marked:
+                log(f"  明細 {money_id}: {why}")
+        targets, previous = write_targets(conn, chosen)
+        previous += marked_previous
         summary["write"] = {"targets": len(targets), "skipped_previous": previous,
                             "over_limit": max(0, len(targets) - MAX_WRITES), "confirmed": False}
+        if marked is not None:
+            summary["write"].update({"marked": len(marked), "skipped_marked": len(skipped_marked)})
         if targets and confirm_write(targets[:MAX_WRITES], previous):
             summary["write"]["confirmed"] = True
-            names = {gid: key for key, gid in genre_lookup(conn).items()}
             with open_session() as session:
                 try:
                     result = apply_changes(conn, run_id, targets, session, names, log=log)

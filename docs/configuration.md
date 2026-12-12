@@ -48,7 +48,8 @@
 | `report` | `--open` | 作った後に、ブラウザで開く | フラグ | オフ | いいえ |
 | `report` | `--output PATH` | 出力先 | パス | `output/report.html` | いいえ |
 | `classify` | `--mode` | `weekly`（「未分類」「その他 / その他」だけ）または `full`（すべての支出） | 文字列 | `weekly` | いいえ |
-| `classify` | `--dry-run` | Zaim に書き込まず、判定の結果だけを出す | フラグ | オフ | 全件チェック（`--mode full`）では、はい |
+| `classify` | `--dry-run` | Zaim に書き込まず、判定の結果だけを出す | フラグ | オフ | 全件チェック（`--mode full`）では、`--from-csv` が無ければ、はい |
+| `classify` | `--from-csv CSV` | 全件チェックで、試しの CSV の「書き込む」に印を付けた明細だけを書き込む（Claude には送らない）。`--mode full` で、`--dry-run` なしのときだけ | パス | なし | いいえ |
 | `classify` | `--no-ai` | Claude を使わず、ルールだけで判定する | フラグ | オフ | いいえ |
 | `classify` | `--rejudge` | 前回の Claude の判定を使い回さず、判定し直す | フラグ | オフ | いいえ |
 | `classify` | `--yes` | Claude に送る前と、Zaim に書き込む前の確認を省く | フラグ | オフ | いいえ |
@@ -74,6 +75,7 @@
 | `MONTHLY_BUDGET_JPY` | `zaim_tool/ai_judge.py` | 月の費用の目安（円） | `300` |
 | `USD_JPY` | `zaim_tool/ai_judge.py` | 費用を円で示すための換算 | `155` |
 | `UNSORTED_LABEL` / `CATCHALL_GENRE` | `zaim_tool/classify.py` | 週次で対象にするジャンル（「未分類」はカテゴリによらない） | `"未分類"` / `("その他", "その他")` |
+| `MARK_COLUMN` / `MARK_YES` | `zaim_tool/classify.py` | 結果の CSV で書き込む明細に印を付ける列と、印として受け付ける値 | `書き込む` / `1`・`y`・`yes`・`o`・`○`・`◯`・`はい` |
 | `PROTECTED_GENRES` | `zaim_tool/classify.py` | 全件チェックでも変えないジャンル | `交際`・`自己投資`（娯楽）、`仕事`（その他） |
 | `MAX_WRITES` | `zaim_tool/apply.py` | 1回の実行で書き込む（取り消す）件数の上限 | `50` |
 | `WRITE_WAIT_MS` | `zaim_tool/apply.py` | 書き込み1件ごとにあける間隔（ミリ秒） | `3000` |
