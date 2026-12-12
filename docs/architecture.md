@@ -34,7 +34,7 @@ flowchart LR
 | `zaim_tool/zaim_web.py` | Zaim の画面が裏でやり取りするデータの読み取りと比較、画面の操作でのジャンルの書き換え。調査で分かった通信の一覧もここに書いてある |
 | `zaim_tool/sync.py` | 同期の本体（月ごとの取得、追加・更新・削除の印、品目ごとの取得、履歴） |
 | `zaim_tool/db.py` | DB の表の定義と版の管理 |
-| `zaim_tool/report.py`、`report_template.html` | レポートの集計と HTML の生成（グラフは plotly.js。色は役割ごとの CSS 変数で定義し、ダークモードにも対応） |
+| `zaim_tool/report.py`、`report_template.html` | レポートの集計と HTML の生成（グラフは plotly.js。色は役割ごとの CSS 変数で定義し、ダークモードにも対応）。分類ログのタブは、`changes`（書き換えの記録）と `judgments`（Claude の判定）から作る |
 | `zaim_tool/rules.py` | 分類のルールの読み込みと当てはめ |
 | `zaim_tool/classify.py` | 分類の判定（対象・ルール・Claude）と dry-run、ルールの下書き |
 | `zaim_tool/apply.py` | 判定の結果の Zaim への書き込みと、取り消し（`undo`） |

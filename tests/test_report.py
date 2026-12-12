@@ -62,8 +62,9 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(payload["categories"]["income"], ["給与"])
         self.assertEqual(payload["genres"]["payment|食費"], ["食料品"])
         self.assertIsNotNone(payload["last_sync"])
-        # 明細1件ごとのデータ（お店など）は埋め込まない
+        # 分類していなければ、明細1件ごとのデータ（お店など）は埋め込まない
         self.assertNotIn("スーパー", json.dumps(payload, ensure_ascii=False))
+        self.assertEqual(payload["log"], {"runs": [], "changes": [], "pending": []})
 
     def test_HTMLに安全に埋め込む(self):
         payload = build_payload(self.conn, "2025-01-01")

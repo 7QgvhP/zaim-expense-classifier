@@ -15,6 +15,7 @@ from tests.test_sync import MASTERS, FakeClient, item
 from zaim_tool import apply, classify
 from zaim_tool.apply import Session, WriteStopped, run_apply, run_undo, undo_targets
 from zaim_tool.db import connect
+from zaim_tool.report import build_log
 from zaim_tool.rules import parse_rules, resolve_genres
 from zaim_tool.sync import sync
 
@@ -136,6 +137,24 @@ class ApplyTest(unittest.TestCase):
         self.assertGreaterEqual(self.waits, 1)  # 1件ごとに間隔をあけた
         run = self.conn.execute("SELECT kind, mode, status FROM runs WHERE id = ?", (run_id,)).fetchone()
         self.assertEqual(tuple(run), ("classify", "weekly", "ok"))
+
+    def test_レポートの分類ログ(self):
+        _, run_id, _ = self.run_apply()
+        # 謎の店は、Claude の自信度が低く確認待ちになったとする
+        self.conn.execute(
+            "INSERT INTO judgments (run_id, money_id, source, genre_id, confidence, reason, state, basis, at)"
+            " VALUES (?, 3, 'claude', 101, 0.4, '手がかりが少ない', 'pending', 'x', '2025-01-10T00:00:00')", (run_id,))
+        log = build_log(self.conn)
+        self.assertEqual([r["id"] for r in log["runs"]], [run_id])  # 試し（dry-run）の実行は入れない
+        self.assertEqual([(c["money_id"], c["before"], c["after"], c["status"], c["place"]) for c in log["changes"]], [
+            (2, "その他 / 未分類", "食費 / 食料品", "verified", "スーパーA"),   # 新しい順
+            (1, "その他 / その他", "食費 / 食料品", "verified", "スーパーA"),
+        ])
+        self.assertEqual([(p["money_id"], p["suggested"], p["now"]) for p in log["pending"]],
+                         [(3, "食費 / 食料品", "その他 / その他")])
+        # 手で直したら、確認待ちから消える
+        self.conn.execute("UPDATE money SET category_name = '食費', genre_label = '食料品' WHERE id = 3")
+        self.assertEqual(build_log(self.conn)["pending"], [])
 
     def test_確認で断ったら書き込まない(self):
         summary, _, _ = self.run_apply(answer=False)

@@ -3,7 +3,7 @@
 コミットの書式、バージョン、タグ、CHANGELOG の規約（全プロジェクト共通）は、ここには書かない。このファイルは、このリポジトリ固有の事実だけを書く。
 
 ## 概要
-Zaim の入出金データを取得して分析用の HTML を作り、支出をルールと Claude で自動分類する、個人用の Windows ツール。現在はフェーズ3（分類）の段階 3c（ルールと Claude での判定、Zaim への書き込みと undo。3d でレポートの分類ログを加える）。段階の一覧は [docs/spec.md](docs/spec.md#開発の段階)。
+Zaim の入出金データを取得して分析用の HTML を作り、支出をルールと Claude で自動分類する、個人用の Windows ツール。フェーズ3（分類。ルールと Claude での判定、Zaim への書き込みと undo、レポートの分類ログ）まで完了。次はフェーズ4（週次の自動実行と通知）。段階の一覧は [docs/spec.md](docs/spec.md#開発の段階)。
 
 ## 技術スタックと主要ディレクトリ
 - Python 3.12、仮想環境は `.venv`（venv ＋ `requirements.txt`）。Playwright、plotly、PyYAML、anthropic、python-dotenv。

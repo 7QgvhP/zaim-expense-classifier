@@ -74,6 +74,18 @@
   th { color: var(--text-secondary); font-weight: 600; font-size: 12px; }
   .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
   .note { color: var(--text-muted); font-size: 12px; margin-top: 16px; }
+  .log { display: grid; gap: 16px; }
+  .log .card { padding-bottom: 14px; }
+  .log table { font-size: 13px; }
+  .log td { vertical-align: top; }
+  .log td.reason { color: var(--text-secondary); max-width: 360px; }
+  .log .scroll { overflow-x: auto; }
+  .badge { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; white-space: nowrap; border: 1px solid var(--border); }
+  .badge.ok { color: var(--s3); border-color: var(--s3); }
+  .badge.ng { color: var(--s8); border-color: var(--s8); }
+  .badge.undone { color: var(--text-muted); }
+  .muted { color: var(--text-muted); }
+  .empty { color: var(--text-muted); padding: 12px 0; }
   .placeholder { padding: 40px; text-align: center; color: var(--text-secondary); }
   @media (max-width: 600px) {
     header, main { padding-left: 16px; padding-right: 16px; }
@@ -113,7 +125,15 @@
     <p class="note" id="note"></p>
   </section>
   <section id="tab-log" hidden>
-    <div class="card placeholder">分類ログは、分類の機能（フェーズ3）を作ったときに表示します。</div>
+    <div class="log">
+      <div class="card"><h2>確認待ち</h2><div class="sub">Claude の自信度が低く、ツールが書き換えなかった明細。Zaim の画面で、手で分類する（直したものは、次の同期のあとで消える）</div><div id="pending"></div></div>
+      <div class="card">
+        <h2>書き換えの記録</h2>
+        <div class="sub">分類で Zaim のジャンルを書き換えた明細（新しい順）。取り消すには <code>python -m zaim_tool undo --run 実行番号</code></div>
+        <div class="filters"><span><label for="log-run">実行</label><select id="log-run"></select></span><span id="log-count" class="sub"></span></div>
+        <div id="changes"></div>
+      </div>
+    </div>
   </section>
 </main>
 <script>/*__PLOTLY_JS__*/</script>
@@ -333,6 +353,58 @@ document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("
   if (b.dataset.tab === "analysis") drawAll();
 }));
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawAll);
+
+// ---- 分類ログ ----
+const STATUS = {
+  verified: ["書き換え済み", "ok"], applied: ["確かめる前に中断", "ng"], planned: ["書き込む前に中断", "ng"],
+  failed: ["失敗", "ng"], undone: ["取り消し済み", "undone"],
+};
+const SOURCE = { rule: "ルール", claude: "Claude" };
+const money = (v) => (v == null ? "" : yen(v));
+const conf = (v) => (v == null ? "" : `（${Math.round(v * 100)}%）`);
+const store = (r) => `${esc(r.place || "")}${r.name ? `<div class="muted">${esc(r.name)}</div>` : ""}`;
+function logTable(head, rows) {
+  if (!rows.length) return "";
+  return `<div class="scroll"><table><thead><tr>${head.map((h) => `<th${h.num ? ' class="num"' : ""}>${h.t || h}</th>`).join("")}</tr></thead>`
+    + `<tbody>${rows.join("")}</tbody></table></div>`;
+}
+function drawPending() {
+  const rows = DATA.log.pending.map((r) => `<tr><td>${esc(r.date || "")}</td><td>${store(r)}</td><td class="num">${money(r.amount)}</td>`
+    + `<td>${esc(r.now)}</td><td>${r.suggested ? esc(r.suggested) + conf(r.confidence) : '<span class="muted">判定できなかった</span>'}</td>`
+    + `<td class="reason">${esc(r.reason || "")}</td><td class="muted">${esc(String(r.money_id))}</td></tr>`);
+  document.getElementById("pending").innerHTML = logTable(
+    ["日付", "お店・品目", { t: "金額", num: true }, "今のジャンル", "Claude の案（自信度）", "理由", "明細の番号"], rows)
+    || '<div class="empty">確認待ちの明細はありません。</div>';
+}
+function runLabel(r) {
+  const kind = r.kind === "undo" ? "取り消し" : r.mode === "full" ? "全件チェック" : "週次";
+  return `${r.id}: ${r.started_at.slice(0, 16).replace("T", " ")} ${kind}${r.status === "ok" ? "" : r.status === "error" ? "（途中で止まった）" : "（実行中・中断）"}`;
+}
+function drawChanges() {
+  const sel = document.getElementById("log-run");
+  const runId = sel.value ? Number(sel.value) : null;
+  const list = DATA.log.changes.filter((c) => runId == null || c.run === runId);
+  const rows = list.map((c) => {
+    const [label, cls] = STATUS[c.status] || [c.status, ""];
+    const changed = c.status === "verified" && c.now !== c.after ? `<div class="muted">今は ${esc(c.now)}（あとで変わった）</div>` : "";
+    return `<tr><td>${esc(c.date || "")}</td><td>${store(c)}</td><td class="num">${money(c.amount)}</td>`
+      + `<td>${esc(c.before)}</td><td>${esc(c.after)}${changed}</td><td>${SOURCE[c.source] || esc(c.source)}${conf(c.confidence)}</td>`
+      + `<td class="reason">${esc(c.reason || "")}</td><td><span class="badge ${cls}">${label}</span></td><td class="muted">${c.run}</td></tr>`;
+  });
+  document.getElementById("log-count").textContent = `${list.length} 件`;
+  document.getElementById("changes").innerHTML = logTable(
+    ["日付", "お店・品目", { t: "金額", num: true }, "変更前", "変更後", "判定", "理由", "状態", "実行"], rows)
+    || '<div class="empty">書き換えた明細はありません。</div>';
+}
+function setupLog() {
+  const sel = document.getElementById("log-run");
+  const used = new Set(DATA.log.changes.map((c) => c.run));
+  sel.innerHTML = '<option value="">すべて</option>'
+    + DATA.log.runs.filter((r) => used.has(r.id)).map((r) => `<option value="${r.id}">${esc(runLabel(r))}</option>`).join("");
+  sel.addEventListener("change", drawChanges);
+  drawPending(); drawChanges();
+}
+setupLog();
 
 document.getElementById("meta").textContent =
   `作成: ${DATA.generated_at.replace("T", " ")}　最後の同期: ${(DATA.last_sync || "なし").replace("T", " ")}　ツールの版: ${DATA.version}`;
