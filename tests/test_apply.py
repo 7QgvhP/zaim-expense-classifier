@@ -187,6 +187,16 @@ class ApplyTest(unittest.TestCase):
         self.assertIn("画面の操作に失敗", str(cm.exception))
         self.assertEqual(self.changes(), [(1, 999, 101, "failed")])
 
+    def test_失敗した明細は次の回にもう一度試す(self):
+        self.zaim.fail_write = True
+        with self.assertRaises(WriteStopped):
+            self.run_apply()
+        self.zaim.fail_write = False
+        summary, _, asked = self.run_apply()
+        self.assertEqual(asked, [([1, 2], 0)])
+        self.assertEqual(summary["write"]["written"], 2)
+        self.assertEqual([c[3] for c in self.changes()], ["failed", "verified", "verified"])
+
     def test_取り消しはツールの付けたジャンルのままのものだけ(self):
         _, run_id, _ = self.run_apply()
         self.zaim.writes.clear()

@@ -2,8 +2,10 @@
 
 書き込みの決まり:
 - 書き込むのは「変える」（ルール、または自信度がしきい値以上の Claude の判定）だけ。確認待ちには触れない
-- ツールが一度書き換えた明細（changes に記録がある明細）は、二度と自動では書き換えない
-  （人が直したあとや、取り消したあとに、人とジャンルを取り合わないため）
+- ツールが一度書き換えた明細（changes に、書き換えた・取り消した記録がある明細）は、二度と自動では書き換えない
+  （人が直したあとや、取り消したあとに、人とジャンルを取り合わないため）。
+  書き換えに失敗した明細（failed）は、次の回にもう一度試す（書き込む直前に、前回の同期と同じ状態かを確かめるので、
+  元に戻せずにジャンルが変わったままのものには書き込まない）
 - 書き込む直前に、一覧と編集画面から今の状態を取り、前回の同期のあとに人が直していれば書き込まない
 - 変更前の状態（編集画面の明細の全体）を changes に保存して確定してから、画面の操作で書き換える
 - 書き込んだあとに、ジャンルが変わり、ほかの項目は変わっていないことを確かめる
@@ -63,9 +65,18 @@ class WriteStopped(Exception):
 
 # ---- 書き込む対象 ----
 
+# 「書き換えた」とみなす changes の状態（failed は、もう一度試してよい）
+WRITTEN_STATUSES = ("planned", "applied", "verified", "undone")
+
+
 def changed_before(conn: sqlite3.Connection) -> set[int]:
-    """ツールが一度でも書き換えようとした明細の ID。"""
-    return {r[0] for r in conn.execute("SELECT DISTINCT money_id FROM changes")}
+    """ツールが一度書き換えた（または書き換えた可能性がある）明細の ID。
+
+    planned（記録したが、保存したかどうか分からない）も、念のため書き換えたものとみなす。
+    """
+    marks = ", ".join("?" for _ in WRITTEN_STATUSES)
+    return {r[0] for r in conn.execute(
+        f"SELECT DISTINCT money_id FROM changes WHERE status IN ({marks})", WRITTEN_STATUSES)}
 
 
 def write_targets(conn: sqlite3.Connection, judgments: list[Judgment]) -> tuple[list[Judgment], int]:

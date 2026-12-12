@@ -18,7 +18,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from playwright.sync_api import Page
+from playwright.sync_api import Locator, Page
 
 MONEY_URL = "https://zaim.net/money"
 DETAILS_URL = "https://zaim.net/money/details"
@@ -125,6 +125,36 @@ def parse_masters(html: str) -> dict[str, Any]:
 
 # ---- 画面の操作（ジャンルの書き換え） ----
 
+# 一覧（SearchResult の list）は、見えている行だけを画面に置く作り（仮想スクロール）なので、
+# 目的の行が出てくるまで少しずつスクロールする。一覧の枠と、ページ全体の両方を試す
+_SCROLL_JS = """() => {
+  const el = document.querySelector('[class*="SearchResult-module__list"]');
+  if (el && el.scrollHeight > el.clientHeight + 1) {
+    const before = el.scrollTop;
+    el.scrollTop = before + Math.max(el.clientHeight * 0.8, 100);
+    if (el.scrollTop !== before) return true;
+  }
+  const before = window.scrollY;
+  window.scrollBy(0, Math.max(window.innerHeight * 0.8, 100));
+  return window.scrollY !== before;
+}"""
+# 行を探すときに、スクロールする回数の上限（1か月の明細が数百件でも足りる回数）
+FIND_ROW_MAX_SCROLLS = 200
+
+
+def find_row(page: Page, money_id: int) -> Locator | None:
+    """一覧の画面で、その明細の行（編集画面を開く要素）を、スクロールしながら探す。見つからなければ None。"""
+    row = page.locator(f'[data-url*="/money/{money_id}/edit"]')
+    for _ in range(FIND_ROW_MAX_SCROLLS):
+        if row.count() > 0:
+            row.first.scroll_into_view_if_needed()
+            return row.first
+        if not page.evaluate(_SCROLL_JS):
+            break  # いちばん下まで来た
+        page.wait_for_timeout(200)
+    return row.first if row.count() > 0 else None
+
+
 def open_edit_modal(page: Page, money_id: int, month: str, on_missing: Callable[[], None] | None = None) -> None:
     """一覧の画面から、その明細の編集画面（モーダル）を開く。
 
@@ -136,9 +166,9 @@ def open_edit_modal(page: Page, money_id: int, month: str, on_missing: Callable[
     try:
         page.goto(f"{MONEY_URL}?month={month}")
         page.wait_for_load_state("networkidle")
-        row = page.locator(f'[data-url*="/money/{money_id}/edit"]')
-        if row.count() > 0:
-            row.first.click()
+        row = find_row(page, money_id)
+        if row is not None:
+            row.click()
         elif on_missing is not None:
             on_missing()
         else:
