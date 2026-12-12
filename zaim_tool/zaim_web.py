@@ -189,22 +189,40 @@ def open_edit_modal(page: Page, money_id: int, month: str, on_missing: Callable[
         page.remove_listener("response", handler)
 
 
+# ジャンルの選択肢は、カテゴリの見出し（class の無い li）のあとに、そのカテゴリのジャンル（uiSubMenuItem の li）が
+# 並ぶ、1段の一覧になっている。見出しをたどって、指定のカテゴリの中の、名前がちょうど一致するジャンルに印を付ける。
+# （ジャンルの名前の文字で絞ると、「その他」のように、カテゴリ名がジャンル名に含まれるときに絞れない）
+_MARK_GENRE_JS = """([root, label, category]) => {
+  const menu = root.querySelector('ul[class*="ComboBox-module__uiMenu"]');
+  if (!menu) return -1;
+  let current = null, found = 0;
+  for (const li of menu.children) {
+    li.removeAttribute('data-zaim-tool-target');
+    if (!(li.className || '').toString().includes('uiSubMenuItem')) {
+      current = (li.textContent || '').trim();
+      continue;
+    }
+    const el = li.querySelector('[class*="ComboBox-module__label"]');
+    const name = el ? (el.textContent || '').trim() : '';
+    if (name === label && (!category || current === category)) {
+      li.setAttribute('data-zaim-tool-target', '1');
+      found += 1;
+    }
+  }
+  return found;
+}"""
+
+
 def select_genre(page: Page, label: str, category_name: str) -> None:
-    """編集画面の1つ目の品目のジャンルの選択欄で、指定のジャンルを選ぶ。"""
+    """編集画面の1つ目の品目のジャンルの選択欄で、指定のカテゴリの、指定のジャンルを選ぶ。"""
     field = page.locator('#edit-receipt-form [class*="ItemForm-module__select"]').first
     box = field.locator("input").first
     box.click()
-    exact = re.compile(rf"^\s*{re.escape(label)}\s*$")
-    options = field.locator('li[class*="uiSubMenuItem"]').filter(
-        has=page.locator('[class*="ComboBox-module__label"]', has_text=exact)
-    )
-    if options.count() > 1 and category_name:
-        # 同じ名前のジャンルが複数のカテゴリにある場合は、カテゴリ名で絞る
-        options = options.filter(has_text=category_name)
-    if options.count() != 1:
+    found = field.evaluate("(root, args) => (" + _MARK_GENRE_JS + ")([root, ...args])", [label, category_name])
+    if found != 1:
         page.keyboard.press("Escape")
-        raise ZaimWebError(f"ジャンル「{category_name} / {label}」の選択肢を1つに絞れませんでした（候補 {options.count()} 件）")
-    options.first.click()
+        raise ZaimWebError(f"ジャンル「{category_name} / {label}」の選択肢を1つに絞れませんでした（候補 {max(found, 0)} 件）")
+    field.locator('li[data-zaim-tool-target="1"]').click()
     page.wait_for_timeout(500)
     if label not in box.input_value():
         raise ZaimWebError("ジャンルを選んだ後の表示が、選んだジャンルと一致しませんでした")
