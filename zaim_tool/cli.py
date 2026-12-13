@@ -62,6 +62,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
             try:
                 page = zb.new_context(browser).new_page()
                 zb.ensure_login(page, settings, interactive=not args.headless)
+                if getattr(args, "refresh", False):
+                    args.refresh_result = _refresh(page)
                 client = BrowserClient(page)
                 result = sync(
                     conn, client, months, mode, SYNC_START,
@@ -82,6 +84,22 @@ def cmd_sync(args: argparse.Namespace) -> int:
     for w in result.warnings:
         print(f"注意: {w}")
     return 0
+
+
+def _refresh(page):
+    """連携サービスの「データを更新する」を押して、取り込みを待つ（週次の同期の前に使う）。
+    うまくいかなくても同期は止めず、今の Zaim のデータで続ける。"""
+    from playwright.sync_api import Error as PlaywrightError
+
+    from zaim_tool.refresh import RefreshResult, refresh_accounts
+
+    print("連携サービスのデータを更新します（銀行・カードからの取り込みを Zaim に頼みます）。")
+    try:
+        return refresh_accounts(page)
+    except PlaywrightError as e:
+        print(f"「データを更新する」を押せませんでした: {str(e).splitlines()[0][:200]}")
+        print("今の Zaim のデータで同期します。")
+        return RefreshResult(problem="データの更新を押せず、更新前のデータで同期しました")
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -416,7 +434,7 @@ def cmd_rules(args: argparse.Namespace) -> int:
 def cmd_weekly(args: argparse.Namespace) -> int:
     from zaim_tool.weekly import run_weekly
 
-    return run_weekly(notify=not args.no_notify)
+    return run_weekly(notify=not args.no_notify, refresh=not args.no_refresh)
 
 
 def cmd_schedule(args: argparse.Namespace) -> int:
@@ -484,6 +502,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_weekly = sub.add_parser("weekly", help="週次の自動実行（同期 → 分類と書き込み → レポート → 通知）")
     p_weekly.add_argument("--no-notify", action="store_true", help="Windows の通知を出さない")
+    p_weekly.add_argument("--no-refresh", action="store_true",
+                          help="同期の前に、連携サービスの「データを更新する」を押さない")
     p_weekly.set_defaults(func=cmd_weekly)
 
     p_sched = sub.add_parser("schedule", help="週次の自動実行を、タスク スケジューラに登録する")

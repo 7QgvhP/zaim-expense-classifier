@@ -59,6 +59,7 @@
 | `undo` | `--headless` | ブラウザの画面を表示しない | フラグ | オフ | いいえ |
 | `rules` | `check` / `draft` / `genres` | ルールの確認 / 下書きの作成 / ジャンルの一覧 | 文字列（位置引数） | なし | はい |
 | `weekly` | `--no-notify` | Windows の通知を出さない | フラグ | オフ | いいえ |
+| `weekly` | `--no-refresh` | 同期の前に、連携サービスの「データを更新する」を押さない | フラグ | オフ | いいえ |
 | `schedule` | `install` / `remove` / `status` / `run` / `notify-test` | タスクの登録 / 削除 / 状態 / 今すぐ実行 / 通知の試し | 文字列（位置引数） | なし | はい |
 
 検証用のスクリプト（`python -m tools.<名前>`）のオプションは、[usage.md](usage.md#フェーズ0の検証手順) を参照。
@@ -84,4 +85,6 @@
 | `TASK_NAME` | `zaim_tool/schedule.py` | タスク スケジューラのタスク名 | `zaim-expense-classifier-weekly` |
 | `DAY_OF_WEEK` / `START_TIME` | `zaim_tool/schedule.py` | 週次の自動実行の曜日と時刻（変えたら `schedule install` をやり直す） | `Sunday` / `09:00:00` |
 | `TIME_LIMIT` | `zaim_tool/schedule.py` | 1回の実行の時間の上限 | `PT2H`（2時間） |
+| `REFRESH_TIMEOUT_S` / `REFRESH_POLL_S` | `zaim_tool/refresh.py` | 週次のデータの更新で、取り込みの終わりを待つ長さの上限と、状態を確かめる間隔（秒） | `900`（15分） / `30` |
+| `UPDATING_TITLE` / `MANUAL_TITLES` | `zaim_tool/refresh.py` | 連携サービスの画面の、取り込み中のまとまりの見出しと、自分で更新が必要なまとまりの見出し | `更新中` / `自分で更新`・`更新再開の操作待ち` |
 | `LOG_DIR` / `KEEP_LOGS` | `zaim_tool/weekly.py` | 週次の実行の記録の場所と、残す数 | `data/logs` / `30` |

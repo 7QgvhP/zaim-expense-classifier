@@ -11,6 +11,8 @@ flowchart LR
     CLI --> AP[apply.py<br/>書き込み・取り消し]
     TS[(タスク スケジューラ<br/>毎週日曜 9:00)] --> WK[weekly.py] --> CLI
     WK --> N[notify.py<br/>Windows の通知]
+    S --> RF[refresh.py<br/>データの更新]
+    RF --> Z
     AP --> C
     AP --> W
     AP --> S
@@ -34,6 +36,7 @@ flowchart LR
 | `zaim_tool/config.py` | `.env` の読み込みと、フォルダの場所・同期の範囲の定義 |
 | `zaim_tool/browser.py` | くふうID でのログインと、ログイン状態（`data/session/state.json`）の保存・再利用 |
 | `zaim_tool/zaim_web.py` | Zaim の画面が裏でやり取りするデータの読み取りと比較、画面の操作でのジャンルの書き換え。調査で分かった通信の一覧もここに書いてある |
+| `zaim_tool/refresh.py` | 連携サービスの「データを更新する」を押し、取り込みが終わるのを待つ（週次の同期の前。`cli.py` の `sync` が、`refresh` の指定があるときに呼ぶ） |
 | `zaim_tool/sync.py` | 同期の本体（月ごとの取得、追加・更新・削除の印、品目ごとの取得、履歴） |
 | `zaim_tool/db.py` | DB の表の定義と版の管理 |
 | `zaim_tool/report.py`、`report_template.html` | レポートの集計と HTML の生成（グラフは plotly.js。色は役割ごとの CSS 変数で定義し、ダークモードにも対応）。分類ログのタブは、`changes`（書き換えの記録）と `judgments`（Claude の判定）から作る |
@@ -41,7 +44,7 @@ flowchart LR
 | `zaim_tool/classify.py` | 分類の判定（対象・ルール・Claude）と dry-run、ルールの下書き |
 | `zaim_tool/apply.py` | 判定の結果の Zaim への書き込みと、取り消し（`undo`） |
 | `zaim_tool/ai_judge.py` | Claude での判定（プロンプト・答えの形・費用） |
-| `zaim_tool/weekly.py` | 週次の自動実行（`sync`・`classify`・`report` のコマンドを順に呼び、出力を `data/logs/` に残し、結果を通知する） |
+| `zaim_tool/weekly.py` | 週次の自動実行（`sync`（データの更新つき）・`classify`・`report` のコマンドを順に呼び、出力を `data/logs/` に残し、結果を通知する） |
 | `zaim_tool/notify.py` | Windows の通知（PowerShell から WinRT の通知の機能を呼ぶ） |
 | `zaim_tool/schedule.py` | タスク スケジューラへの登録（タスクの定義の XML を作り、`schtasks` に渡す） |
 | `zaim_tool/csv_inspect.py`、`html_mask.py`、`structure.py` | 検証用の部品（CSV の集計、画面の HTML の伏せ字、通信の中身から項目名と型だけを取り出す処理） |
@@ -57,6 +60,7 @@ flowchart LR
 - 一覧の画面（`/money`）のスクリプトに、ジャンル・口座・お店の履歴が埋め込まれている
 - 編集画面: `GET /money/<明細ID>/edit`（HTML。スクリプトに明細の元の値が埋め込まれている）
 - 保存: 編集画面のフォームから `POST /receipts/<ID>`（`_method=PUT`。認証の値は `x-csrf-token` ヘッダー）
+- データの更新（`refresh.py`）: 連携サービスの画面（`/online_accounts`）の「データを更新する」のボタン（フォーム `POST /online_accounts/renewal`。押すと確認のダイアログが出る）を、画面の操作で押す。口座は状態ごとのまとまり（見出し＋表）に並び、取り込み中の口座は「更新中」のまとまりに入る。そのまとまりが無くなるまで、画面を読み込み直して待つ。調べ方は `tools/explore_refresh.py`。
 
 ジャンルの書き換えは、通信を自分で組み立てず、画面の操作で行う（一覧から編集画面を開き、品目のジャンルの選択欄で選び、保存ボタンを押す）。一覧は見えている行だけを画面に置く作り（仮想スクロール）なので、目的の行が出てくるまでスクロールして探す。ジャンルの選択肢は、カテゴリの見出しのあとにそのカテゴリのジャンルが並ぶ1段の一覧なので、見出しをたどって、指定のカテゴリの中の、名前がちょうど一致するジャンルを選ぶ（「その他」のように、同じ名前のジャンルが複数のカテゴリにあるため）。フェーズ0の検証（`tools/check_write.py`）で確かめた方法で、検証スクリプトも同じ関数を使う。
 

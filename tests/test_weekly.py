@@ -10,6 +10,7 @@ from unittest import mock
 
 from zaim_tool import cli, notify, schedule, weekly
 from zaim_tool.db import connect, finish_run, start_run
+from zaim_tool.refresh import RefreshResult
 
 
 class WeeklyTest(unittest.TestCase):
@@ -35,9 +36,11 @@ class WeeklyTest(unittest.TestCase):
             p.stop()
         self.tmp.cleanup()
 
-    def run_weekly(self, sync=0, classify=0, classify_effect=None):
+    def run_weekly(self, sync=0, classify=0, classify_effect=None, refresh_result=None, refresh=True):
         def fake_sync(args):
             self.calls.append(("sync", args))
+            if args.refresh and refresh_result is not None:
+                args.refresh_result = refresh_result
             if sync:
                 print("同期できませんでした: ログインできませんでした")
             return sync
@@ -54,7 +57,7 @@ class WeeklyTest(unittest.TestCase):
 
         with mock.patch.object(cli, "cmd_sync", fake_sync), mock.patch.object(cli, "cmd_classify", fake_classify), \
                 mock.patch.object(cli, "cmd_report", fake_report):
-            return weekly.run_weekly(log_dir=self.dir / "logs")
+            return weekly.run_weekly(log_dir=self.dir / "logs", refresh=refresh)
 
     def log_text(self):
         return next((self.dir / "logs").glob("weekly-*.log")).read_text(encoding="utf-8")
@@ -70,6 +73,7 @@ class WeeklyTest(unittest.TestCase):
         self.assertEqual([c[0] for c in self.calls], ["sync", "classify", "report"])
         sync_args, classify_args = self.calls[0][1], self.calls[1][1]
         self.assertTrue(sync_args.headless)
+        self.assertTrue(sync_args.refresh)  # 同期の前にデータの更新を押す
         self.assertFalse(sync_args.all)
         self.assertEqual((classify_args.mode, classify_args.dry_run, classify_args.yes, classify_args.headless,
                           classify_args.no_ai), ("weekly", False, True, True, False))
@@ -93,6 +97,18 @@ class WeeklyTest(unittest.TestCase):
         self.assertIn("RuntimeError: 想定外", self.log_text())
         self.assertIn("問題がありました", self.toasts[0][0])
         self.assertEqual(self.calls[-1][0], "report")
+
+    def test_自分で更新が必要な口座と待ちきれなかったことを通知に書く(self):
+        result = RefreshResult(pressed=True, finished=False, manual=1)
+        self.assertEqual(self.run_weekly(refresh_result=result), 0)
+        title, lines, _ = self.toasts[0]
+        self.assertIn("終わりました", title)
+        self.assertEqual(lines[1], "取り込みが 15 分で終わらず、途中のデータで同期しました / 自分で更新が必要な口座 1 件")
+
+    def test_更新を押さない指定(self):
+        self.assertEqual(self.run_weekly(refresh=False, refresh_result=RefreshResult(manual=3)), 0)
+        self.assertFalse(self.calls[0][1].refresh)
+        self.assertEqual(self.toasts[0][1], ["書き換え 0 件・確認待ち 0 件"])
 
     def test_古い記録のファイルを消す(self):
         logs = self.dir / "logs"

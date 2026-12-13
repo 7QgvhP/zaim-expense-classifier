@@ -1,6 +1,8 @@
 """週次の自動実行（weekly コマンドの本体）。タスク スケジューラから、コンソールを出さずに実行する。
 
-同期 → 分類と書き込み（確認を省く）→ レポート → Windows の通知、の順に行う。
+データの更新と同期 → 分類と書き込み（確認を省く）→ レポート → Windows の通知、の順に行う。
+- 同期の前に、連携サービスの「データを更新する」を押し、銀行・カードからの取り込みが終わるのを待つ（refresh.py）。
+  更新がうまくいかなくても、同期は続ける（通知にそのことを書く）。
 - 画面（ブラウザもコンソールも）は出さない。人の入力は待たない。
 - 出力は、すべて data/logs/ の記録のファイルに残す（コンソールがあれば、そこにも出す）。
 - 同期に失敗したら、分類はしない（前回の同期のままの DB で書き込まないため）。分類に失敗しても、レポートは作る。
@@ -19,6 +21,7 @@ from pathlib import Path
 from typing import Callable, TextIO
 
 from zaim_tool.config import DATA_DIR, DB_PATH, REPORT_PATH
+from zaim_tool.refresh import RefreshResult
 
 LOG_DIR = DATA_DIR / "logs"
 # 残しておく記録のファイルの数（古いものから消す）
@@ -71,6 +74,7 @@ class WeeklyResult:
     pending: int = 0
     cost_jpy: float = 0.0
     run_id: int | None = None
+    refresh: RefreshResult | None = None
 
     @property
     def ok(self) -> bool:
@@ -136,10 +140,13 @@ def message(result: WeeklyResult) -> tuple[str, list[str]]:
     numbers = f"書き換え {result.written} 件・確認待ち {result.pending} 件"
     if result.cost_jpy:
         numbers += f"・Claude 約 {result.cost_jpy:.1f} 円"
+    notes = result.refresh.notes() if result.refresh else []
     if result.ok:
         lines = [numbers]
         if result.pending:
-            lines.append("確認待ちは、レポートの分類ログを見て、Zaim で手で分類してください")
+            notes.append("確認待ちは、レポートの分類ログを見て、Zaim で手で分類してください")
+        if notes:
+            lines.append(" / ".join(notes))
         return "Zaim の週次の分類が終わりました", lines
     failed = next(s for s in result.steps if s.code != 0)
     lines = [f"{failed.name}: {failed.problem or '失敗しました'}"[:120]]
@@ -148,8 +155,8 @@ def message(result: WeeklyResult) -> tuple[str, list[str]]:
     return "Zaim の週次の実行で問題がありました", lines
 
 
-def run_weekly(notify: bool = True, log_dir: Path = LOG_DIR) -> int:
-    """週次の実行。成功なら 0、どこかで失敗したら 1。"""
+def run_weekly(notify: bool = True, log_dir: Path = LOG_DIR, refresh: bool = True) -> int:
+    """週次の実行。成功なら 0、どこかで失敗したら 1。refresh が False なら、データの更新を押さずに同期する。"""
     from zaim_tool import cli
     from zaim_tool.notify import show_toast
 
@@ -165,8 +172,10 @@ def run_weekly(notify: bool = True, log_dir: Path = LOG_DIR) -> int:
         try:
             print(f"週次の実行を始めます: {started:%Y-%m-%d %H:%M}")
             first = _last_run_id()
-            if _step("同期", lambda: cli.cmd_sync(argparse.Namespace(all=False, from_month=None, headless=True)),
-                     lines, result) == 0:
+            sync_args = argparse.Namespace(all=False, from_month=None, headless=True, refresh=refresh)
+            code = _step("同期", lambda: cli.cmd_sync(sync_args), lines, result)
+            result.refresh = getattr(sync_args, "refresh_result", None)
+            if code == 0:
                 _step("分類と書き込み", lambda: cli.cmd_classify(argparse.Namespace(
                     mode="weekly", dry_run=False, no_ai=False, rejudge=False, yes=True, headless=True)), lines, result)
             _step("レポート", lambda: cli.cmd_report(argparse.Namespace(open=False, output=None)), lines, result)
