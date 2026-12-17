@@ -7,8 +7,6 @@
             全件チェックは、試しの CSV で印を付けた明細を --from-csv で書き込む）
   undo      classify の書き換えを取り消す
   rules     ルールの確認（check）、下書きづくり（draft）、ジャンルの一覧（genres）
-  weekly    週次の自動実行（同期 → 分類と書き込み → レポート → 通知）。タスク スケジューラから使う
-  schedule  週次の自動実行を、タスク スケジューラに登録する・外す・状態を見る・今すぐ動かす・通知を試す
   app       ブラウザで開くアプリ（ボタンで同期・レポートなどを動かす）
 """
 
@@ -436,33 +434,6 @@ def cmd_rules(args: argparse.Namespace) -> int:
         conn.close()
 
 
-def cmd_weekly(args: argparse.Namespace) -> int:
-    from zaim_tool.weekly import run_weekly
-
-    return run_weekly(notify=not args.no_notify, refresh=not args.no_refresh)
-
-
-def cmd_schedule(args: argparse.Namespace) -> int:
-    from zaim_tool import schedule
-    from zaim_tool.notify import show_toast
-
-    if args.action == "notify-test":
-        ok = show_toast("Zaim のツールの通知のテスト", ["この通知が見えていれば、週次の実行の結果も通知で届きます"])
-        print("通知を出しました。画面の右下を確かめてください。" if ok else "通知を出せませんでした。")
-        return 0 if ok else 1
-    func = {"install": schedule.install, "remove": schedule.remove, "status": schedule.status, "run": schedule.run_now}
-    ok, text = func[args.action]()
-    if text:
-        print(text)
-    if args.action == "install" and ok:
-        print(f"毎週日曜 {schedule.START_TIME[:5]} に、python -m zaim_tool weekly を実行するように登録しました"
-              f"（タスク名: {schedule.TASK_NAME}）。")
-        print("その時刻に PC が切れていたら、次に起動したときに実行します。ログオンしているときだけ動きます。")
-    if not ok and args.action in ("status", "remove", "run"):
-        print("タスクが登録されていない可能性があります。python -m zaim_tool schedule install で登録してください。")
-    return 0 if ok else 1
-
-
 def cmd_app(args: argparse.Namespace) -> int:
     from zaim_tool import app
 
@@ -516,17 +487,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_rules.add_argument("action", choices=("check", "draft", "genres"),
                          help="check: 誤りと当てはまる数を確かめる / draft: お店の履歴から下書きを作る / genres: ジャンルの一覧")
     p_rules.set_defaults(func=cmd_rules)
-
-    p_weekly = sub.add_parser("weekly", help="週次の自動実行（同期 → 分類と書き込み → レポート → 通知）")
-    p_weekly.add_argument("--no-notify", action="store_true", help="Windows の通知を出さない")
-    p_weekly.add_argument("--no-refresh", action="store_true",
-                          help="同期の前に、連携サービスの「データを更新する」を押さない")
-    p_weekly.set_defaults(func=cmd_weekly)
-
-    p_sched = sub.add_parser("schedule", help="週次の自動実行を、タスク スケジューラに登録する")
-    p_sched.add_argument("action", choices=("install", "remove", "status", "run", "notify-test"),
-                         help="install: 登録する / remove: 外す / status: 状態を見る / run: 今すぐ動かす / notify-test: 通知を試す")
-    p_sched.set_defaults(func=cmd_schedule)
 
     from zaim_tool.app import DEFAULT_PORT
 

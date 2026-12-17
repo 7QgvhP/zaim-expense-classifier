@@ -59,12 +59,9 @@
 | `undo` | `--yes` | 取り消す前の確認を省く | フラグ | オフ | いいえ |
 | `undo` | `--headless` | ブラウザの画面を表示しない | フラグ | オフ | いいえ |
 | `rules` | `check` / `draft` / `genres` | ルールの確認 / 下書きの作成 / ジャンルの一覧 | 文字列（位置引数） | なし | はい |
-| `weekly` | `--no-notify` | Windows の通知を出さない | フラグ | オフ | いいえ |
-| `weekly` | `--no-refresh` | 同期の前に、連携サービスの「データを更新する」を押さない | フラグ | オフ | いいえ |
 | `app` | `--port 番号` | アプリが待ち受ける番号 | 整数 | `8765` | いいえ |
 | `app` | `--no-browser` | 起動したときに、ブラウザを開かない | フラグ | オフ | いいえ |
 | `app` | `--shortcut` | デスクトップに、アプリを開くショートカットを作る（アプリは起動しない） | フラグ | オフ | いいえ |
-| `schedule` | `install` / `remove` / `status` / `run` / `notify-test` | タスクの登録 / 削除 / 状態 / 今すぐ実行 / 通知の試し | 文字列（位置引数） | なし | はい |
 
 検証用のスクリプト（`python -m tools.<名前>`）のオプションは、[usage.md](usage.md#フェーズ0の検証手順) を参照。
 
@@ -73,7 +70,7 @@
 | 名前 | 場所 | 説明 | 値 |
 |---|---|---|---|
 | `SYNC_START` | `zaim_tool/config.py` | 同期の対象の始まり | `2025-01-01` |
-| `WEEKLY_MONTHS` | `zaim_tool/config.py` | 週次の同期で取り直す月の数（今月を含む） | `2` |
+| `WEEKLY_MONTHS` | `zaim_tool/config.py` | 月を指定しない同期で取り直す月の数（今月を含む） | `2` |
 | `MODEL` / `EFFORT` | `zaim_tool/ai_judge.py` | Claude のモデルと effort | `claude-haiku-5-5` / `low` |
 | `BATCH_SIZE` | `zaim_tool/ai_judge.py` | 1回に送る明細の数 | `20` |
 | `CONFIDENCE_THRESHOLD` | `zaim_tool/ai_judge.py` | これ未満は確認待ち | `0.7` |
@@ -86,16 +83,9 @@
 | `WRITE_WAIT_MS` | `zaim_tool/apply.py` | 書き込み1件ごとにあける間隔（ミリ秒） | `3000` |
 | `DRAFT_MIN_COUNT` / `DRAFT_MIN_SHARE` | `zaim_tool/classify.py` | ルールの下書きにする条件 | `3` / `0.8` |
 | `SUSPICIOUS_MIN` / `SUSPICIOUS_RATIO` | `zaim_tool/sync.py` | 削除の印を付けない条件（件数・割合） | `5` / `0.5` |
-| `TASK_NAME` | `zaim_tool/schedule.py` | タスク スケジューラのタスク名 | `zaim-expense-classifier-weekly` |
-| `DAY_OF_WEEK` / `START_TIME` | `zaim_tool/schedule.py` | 週次の自動実行の曜日と時刻（変えたら `schedule install` をやり直す） | `Sunday` / `09:00:00` |
-| `TIME_LIMIT` | `zaim_tool/schedule.py` | 1回の実行の時間の上限 | `PT2H`（2時間） |
-| `REFRESH_TIMEOUT_S` / `REFRESH_POLL_S` | `zaim_tool/refresh.py` | 週次のデータの更新で、取り込みの終わりを待つ長さの上限と、状態を確かめる間隔（秒） | `900`（15分） / `30` |
+| `REFRESH_TIMEOUT_S` / `REFRESH_POLL_S` | `zaim_tool/refresh.py` | データの更新（`sync --refresh`）で、取り込みの終わりを待つ長さの上限と、状態を確かめる間隔（秒） | `900`（15分） / `30` |
 | `UPDATING_TITLE` / `MANUAL_TITLES` | `zaim_tool/refresh.py` | 連携サービスの画面の、取り込み中のまとまりの見出しと、自分で更新が必要なまとまりの見出し | `更新中` / `自分で更新`・`更新再開の操作待ち` |
 | `DEFAULT_PORT` | `zaim_tool/app.py` | アプリが待ち受ける番号の既定 | `8765` |
 | `APP_LOG_PATH` | `zaim_tool/app.py` | 窓を出さずに（`pythonw.exe` で）動かしたアプリの出力の記録 | `data/logs/app.log` |
-| `WEEKLY_CACHE_S` | `zaim_tool/app.py` | ホームに出す週次のタスクの状態を、タスク スケジューラから読み直す間隔（秒） | `60` |
-| `ACTIONS` | `zaim_tool/app.py` | アプリのボタンから動かせるコマンド | 同期（`refresh_sync`・`sync`）、`report`、分類（`classify_dry`・`classify_write`）、取り消し（`undo_run`・`undo_change`）、ルール（`rules_check`・`rules_draft`・`rules_genres`）、週次（`schedule_install`・`schedule_remove`・`schedule_run`・`notify_test`） |
-| `LOCK_PATH` | `zaim_tool/lock.py` | アプリと週次が重ならないための印のファイル | `data/run.lock` |
-| `LOCK_WAIT_S` / `LOCK_POLL_S` | `zaim_tool/weekly.py` | 週次が、アプリの処理の終わりを待つ長さの上限と、確かめる間隔（秒） | `1800`（30分） / `10` |
+| `ACTIONS` | `zaim_tool/app.py` | アプリのボタンから動かせるコマンド | 同期（`refresh_sync`・`sync`）、`report`、分類（`classify_dry`・`classify_write`）、取り消し（`undo_run`・`undo_change`）、ルール（`rules_check`・`rules_draft`・`rules_genres`） |
 | `MAX_OUTPUT` | `zaim_tool/jobs.py` | アプリのログの欄に残す出力の上限（文字） | `400000` |
-| `LOG_DIR` / `KEEP_LOGS` | `zaim_tool/weekly.py` | 週次の実行の記録の場所と、残す数 | `data/logs` / `30` |

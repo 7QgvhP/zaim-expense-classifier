@@ -3,7 +3,7 @@
 PC の中だけで動く小さなサーバー（127.0.0.1）を立て、ブラウザで画面を開く。
 - ボタンを押すと、今のコマンド（python -m zaim_tool ...）を別のプロセスで動かし（jobs.py）、出力を画面に流す。
 - コマンドが聞く確認（y/N、Enter）は、画面のダイアログで答える。
-- Zaim とやり取りする処理は、週次の自動実行と重ならないよう、ロック（lock.py）をつかんでから動かす。
+- 動かす処理は、同時に1つだけ。
 
 安全のため:
 - 127.0.0.1 だけで待ち受け、Host ヘッダーも確かめる（ほかの名前を使った、ブラウザ越しの読み取りを防ぐ）。
@@ -28,7 +28,6 @@ from urllib.parse import parse_qs, urlparse
 from zaim_tool import __version__
 from zaim_tool.config import DATA_DIR, DB_PATH, REPORT_PATH
 from zaim_tool.jobs import JobRunner, zaim_command
-from zaim_tool.lock import LOCK_PATH, RunLock, holder
 
 DEFAULT_PORT = 8765
 # 起動中のアプリの場所と合言葉（2回目に起動したとき、同じ画面を開くため。data/ の中なので共有しない）
@@ -42,7 +41,6 @@ PAGE_PATH = Path(__file__).with_name("app_page.html")
 class Action:
     title: str
     args: Callable[[dict], list[str]]
-    zaim: bool  # Zaim とやり取りする（ロックが要る）
 
 
 def _headless(args: list[str], options: dict) -> list[str]:
@@ -73,26 +71,19 @@ def _undo_args(target: str) -> Callable[[dict], list[str]]:
     return lambda o: _headless(["undo", f"--{target}", str(_number(o, target))], o)
 
 
-# 画面から動かせる処理（これ以外は受け付けない）。zaim=True のものは、週次と重ならないようロックをつかむ
-# （分類の試しは Zaim に書かないが、週次と同じ DB の判定を書くので、重ねない）
+# 画面から動かせる処理（これ以外は受け付けない）
 ACTIONS: dict[str, Action] = {
-    "refresh_sync": Action("データを更新して同期", _sync_args(True), zaim=True),
-    "sync": Action("同期", _sync_args(False), zaim=True),
-    "report": Action("レポートを作り直す", lambda o: ["report"], zaim=False),
-    "classify_dry": Action("週次の分類を試す（書き込まない）", _classify_args(True), zaim=True),
-    "classify_write": Action("週次の分類をして書き込む", _classify_args(False), zaim=True),
-    "undo_run": Action("実行の書き換えをすべて取り消す", _undo_args("run"), zaim=True),
-    "undo_change": Action("書き換えを1件取り消す", _undo_args("change"), zaim=True),
-    "rules_check": Action("ルールを確かめる", lambda o: ["rules", "check"], zaim=False),
-    "rules_draft": Action("ルールの下書きを作る", lambda o: ["rules", "draft"], zaim=False),
-    "rules_genres": Action("ジャンルの一覧", lambda o: ["rules", "genres"], zaim=False),
-    "schedule_install": Action("週次の自動実行を登録する", lambda o: ["schedule", "install"], zaim=False),
-    "schedule_remove": Action("週次の自動実行を外す", lambda o: ["schedule", "remove"], zaim=False),
-    "schedule_run": Action("週次の自動実行を今すぐ動かす", lambda o: ["schedule", "run"], zaim=False),
-    "notify_test": Action("通知を試す", lambda o: ["schedule", "notify-test"], zaim=False),
+    "refresh_sync": Action("データを更新して同期", _sync_args(True)),
+    "sync": Action("同期", _sync_args(False)),
+    "report": Action("レポートを作り直す", lambda o: ["report"]),
+    "classify_dry": Action("週次の分類を試す（書き込まない）", _classify_args(True)),
+    "classify_write": Action("週次の分類をして書き込む", _classify_args(False)),
+    "undo_run": Action("実行の書き換えをすべて取り消す", _undo_args("run")),
+    "undo_change": Action("書き換えを1件取り消す", _undo_args("change")),
+    "rules_check": Action("ルールを確かめる", lambda o: ["rules", "check"]),
+    "rules_draft": Action("ルールの下書きを作る", lambda o: ["rules", "draft"]),
+    "rules_genres": Action("ジャンルの一覧", lambda o: ["rules", "genres"]),
 }
-# 週次のタスクを変える処理（終わったら、ホームの週次の表示を読み直す）
-SCHEDULE_ACTIONS = ("schedule_install", "schedule_remove", "schedule_run")
 
 
 def classify_log(db_path: Path) -> dict[str, Any]:
@@ -109,40 +100,10 @@ def classify_log(db_path: Path) -> dict[str, Any]:
         conn.close()
 
 
-# 週次のタスクの状態を読み直す間隔（秒）。ホームは15秒ごとに状態を読むので、schtasks を毎回は動かさない
-WEEKLY_CACHE_S = 60
-_weekly_cache: tuple[float, dict[str, str] | None] | None = None
-
-
-def forget_weekly() -> None:
-    """週次のタスクを変えたあと、次にホームを読むときに読み直すようにする。"""
-    global _weekly_cache
-    _weekly_cache = None
-
-
-def _weekly_summary() -> dict[str, str] | None:
-    global _weekly_cache
-    import time
-
-    from zaim_tool import schedule
-
-    now = time.monotonic()
-    if _weekly_cache is not None and now - _weekly_cache[0] < WEEKLY_CACHE_S:
-        return _weekly_cache[1]
-    try:
-        value = schedule.summary()
-    except Exception:  # タスク スケジューラを読めなくても、ホームは出す
-        value = None
-    _weekly_cache = (now, value)
-    return value
-
-
-def home_status(db_path: Path, report_path: Path, weekly: Callable[[], dict | None] = _weekly_summary,
-                lock_path: Path = LOCK_PATH) -> dict[str, Any]:
-    """ホームに出す情報（最後の同期、確認待ちの件数、週次の予定、レポートの有無）。DB は読むだけ。"""
+def home_status(db_path: Path, report_path: Path) -> dict[str, Any]:
+    """ホームに出す情報（最後の同期、確認待ちの件数、最後の分類、レポートの有無）。DB は読むだけ。"""
     status: dict[str, Any] = {"version": __version__, "db": db_path.exists(), "last_sync": None,
-                              "last_classify": None, "pending": None, "report": None,
-                              "weekly": weekly(), "busy": holder(lock_path)}
+                              "last_classify": None, "pending": None, "report": None}
     if report_path.exists():
         from datetime import datetime
 
@@ -172,15 +133,14 @@ def home_status(db_path: Path, report_path: Path, weekly: Callable[[], dict | No
 
 
 class App:
-    """アプリの状態（合言葉、ジョブ、ロック）と、要求の処理。"""
+    """アプリの状態（合言葉、ジョブ）と、要求の処理。"""
 
-    def __init__(self, db_path: Path = DB_PATH, report_path: Path = REPORT_PATH, lock_path: Path = LOCK_PATH,
-                 runner: JobRunner | None = None, weekly: Callable[[], dict | None] = _weekly_summary,
+    def __init__(self, db_path: Path = DB_PATH, report_path: Path = REPORT_PATH,
+                 runner: JobRunner | None = None,
                  command: Callable[[list[str]], list[str]] = zaim_command):
         self.token = secrets.token_urlsafe(24)
-        self.db_path, self.report_path, self.lock_path = db_path, report_path, lock_path
+        self.db_path, self.report_path = db_path, report_path
         self.runner = runner or JobRunner()
-        self.weekly = weekly
         self.command = command
         self.port = 0
 
@@ -188,22 +148,8 @@ class App:
         action = ACTIONS.get(name)
         if action is None:
             raise ValueError("その操作はありません")
-        lock = RunLock("app", self.lock_path) if action.zaim else None
-
-        def before() -> None:
-            if lock is not None and not lock.try_acquire():
-                who = holder(self.lock_path)
-                raise RuntimeError("週次の自動実行が動いています。終わってから始めてください" if who == "weekly"
-                                   else f"ほかの処理（{who}）が動いています。終わってから始めてください")
-
-        def after(job) -> None:
-            if lock is not None:
-                lock.release()
-            if name in SCHEDULE_ACTIONS:
-                forget_weekly()
-
-        argv = self.command(action.args(options))  # 番号の誤りなどは、ロックをつかむ前に止める
-        job = self.runner.start(action.title, argv, before=before, after=after)
+        argv = self.command(action.args(options))  # 番号の誤りなどは、ここで止める
+        job = self.runner.start(action.title, argv)
         return job.to_dict()
 
 
@@ -270,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, app.report_path.read_bytes(), "text/html; charset=utf-8")
         elif path == "/api/status":
             try:
-                status = home_status(app.db_path, app.report_path, app.weekly, app.lock_path)
+                status = home_status(app.db_path, app.report_path)
             except Exception as e:
                 self._json({"error": f"状態を読めませんでした: {e}"}, 500)
                 return

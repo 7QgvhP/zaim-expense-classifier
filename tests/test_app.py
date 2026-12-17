@@ -15,7 +15,6 @@ from zaim_tool import app as zapp
 from zaim_tool import cli
 from zaim_tool.db import connect, finish_run, start_run
 from zaim_tool.jobs import Job, JobRunner, start_process
-from zaim_tool.lock import RunLock, holder
 
 # 確認を2回聞き、答えを出力する、コマンドの代わり
 ASKER = r"""
@@ -97,21 +96,6 @@ class JobTest(unittest.TestCase):
             self.assertEqual(job.read_from(offset), ("abcde", 15))
 
 
-class LockTest(unittest.TestCase):
-    def test_ほかがつかんでいたらつかめない(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "run.lock"
-            a, b = RunLock("app", path), RunLock("weekly", path)
-            self.assertTrue(a.try_acquire())
-            self.assertFalse(b.try_acquire())
-            self.assertEqual(holder(path), "app")
-            self.assertFalse(b.acquire(20, poll_s=10, sleep=lambda s: None))
-            a.release()
-            self.assertEqual(holder(path), "")
-            self.assertTrue(b.try_acquire())
-            b.release()
-
-
 class ServerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -122,17 +106,13 @@ class ServerTest(unittest.TestCase):
         finish_run(conn, run_id, "ok", {"added": 2, "updated": 1, "deleted": 0, "warnings": []})
         conn.close()
         (d / "report.html").write_text("<html>架空のレポート</html>", encoding="utf-8")
-        self.lock_path = d / "run.lock"
         self.commands: list[list[str]] = []
 
         def command(args):
             self.commands.append(args)
             return [sys.executable, "-c", "print('動きました')"]
 
-        self.app = zapp.App(db_path=self.db, report_path=d / "report.html", lock_path=self.lock_path,
-                            weekly=lambda: {"next_run": "2026/12/20 9:00:00", "state": "準備完了",
-                                            "last_run": "2026/12/13 9:00:00", "last_result": "0"},
-                            command=command)
+        self.app = zapp.App(db_path=self.db, report_path=d / "report.html", command=command)
         self.server = zapp.make_server(self.app, port=0)
         import threading
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -180,8 +160,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(data["last_sync"]["status"], "ok")
         self.assertEqual(data["last_sync"]["summary"], {"added": 2, "updated": 1, "deleted": 0})
         self.assertEqual(data["pending"], 0)
-        self.assertEqual(data["weekly"]["last_result"], "0")
-        self.assertEqual(data["busy"], "")
+        self.assertNotIn("weekly", data)  # 週次の自動実行は v1.17.0 で削除した
         self.assertIsNotNone(data["report"])
 
     def test_レポートを返す(self):
@@ -197,7 +176,6 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: not self.app.runner.current.running))
         status, text = self.request("GET", "/api/job?offset=0")
         self.assertIn("動きました", json.loads(text)["output"])
-        self.assertEqual(holder(self.lock_path), "")  # 終わったらロックを外す
         self.request("POST", "/api/jobs", {"action": "sync", "options": {"show_browser": True}})
         self.assertEqual(self.commands[-1], ["sync"])
 
@@ -215,10 +193,6 @@ class ServerTest(unittest.TestCase):
             ("rules_check", {}, ["rules", "check"]),
             ("rules_draft", {}, ["rules", "draft"]),
             ("rules_genres", {}, ["rules", "genres"]),
-            ("schedule_install", {}, ["schedule", "install"]),
-            ("schedule_remove", {}, ["schedule", "remove"]),
-            ("schedule_run", {}, ["schedule", "run"]),
-            ("notify_test", {}, ["schedule", "notify-test"]),
         ]
         for action, options, expected in cases:
             status, text = self.request("POST", "/api/jobs", {"action": action, "options": options})
@@ -232,7 +206,6 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(status, 400, value)
             self.assertIn("番号が正しくありません", json.loads(text)["error"])
         self.assertEqual(self.commands, [])
-        self.assertEqual(holder(self.lock_path), "")  # 番号の誤りでは、ロックをつかまない
 
     def test_分類の記録(self):
         conn = connect(self.db)
@@ -245,20 +218,10 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([r["id"] for r in data["runs"]], [run_id])
         self.assertEqual((data["changes"], data["pending"]), ([], []))
 
-    def test_週次が動いていたら同期を始めない(self):
-        weekly_lock = RunLock("weekly", self.lock_path)
-        self.assertTrue(weekly_lock.try_acquire())
-        try:
-            status, text = self.request("POST", "/api/jobs", {"action": "sync"})
-            self.assertEqual(status, 409)
-            self.assertIn("週次の自動実行が動いています", json.loads(text)["error"])
-            self.assertEqual(json.loads(self.request("GET", "/api/status")[1])["busy"], "weekly")
-            self.assertEqual(self.request("POST", "/api/jobs", {"action": "classify_write"})[0], 409)
-            self.assertEqual(self.request("POST", "/api/jobs", {"action": "undo_run", "options": {"run": 1}})[0], 409)
-            # レポートやルールは Zaim とやり取りしないので、動かせる
-            self.assertEqual(self.request("POST", "/api/jobs", {"action": "report"})[0], 200)
-        finally:
-            weekly_lock.release()
+    def test_週次の操作は受け付けない(self):
+        for action in ("schedule_install", "schedule_remove", "schedule_run", "notify_test"):
+            self.assertEqual(self.request("POST", "/api/jobs", {"action": action})[0], 400, action)
+        self.assertEqual(self.commands, [])
 
 
 class WindowlessTest(unittest.TestCase):
@@ -283,22 +246,6 @@ class WindowlessTest(unittest.TestCase):
             self.assertEqual(log.read_text(encoding="utf-8"), "起動しました\nエラーの記録\n")
 
 
-class NoConsoleWindowTest(unittest.TestCase):
-    def test_タスク_スケジューラを窓なしで呼ぶ(self):
-        from zaim_tool import schedule
-        with mock.patch.object(schedule.subprocess, "run") as run:
-            schedule._schtasks("/Query")
-        self.assertEqual(run.call_args.kwargs["creationflags"], getattr(schedule.subprocess, "CREATE_NO_WINDOW", 0))
-
-    def test_週次の状態は毎回は読まない(self):
-        calls = []
-        with mock.patch("zaim_tool.schedule.summary", lambda: calls.append(1) or {"next_run": "x"}), \
-                mock.patch.object(zapp, "_weekly_cache", None):
-            zapp._weekly_summary()
-            zapp._weekly_summary()
-        self.assertEqual(len(calls), 1)
-
-
 class CliTest(unittest.TestCase):
     def test_sync_の_refresh(self):
         args = cli.build_parser().parse_args(["sync", "--refresh", "--headless"])
@@ -309,6 +256,11 @@ class CliTest(unittest.TestCase):
     def test_app_のオプション(self):
         args = cli.build_parser().parse_args(["app", "--port", "9000", "--no-browser"])
         self.assertEqual((args.port, args.no_browser, args.shortcut), (9000, True, False))
+
+    def test_weekly_と_schedule_のコマンドは無い(self):
+        for argv in (["weekly"], ["schedule", "install"]):
+            with self.subTest(argv=argv), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                cli.build_parser().parse_args(argv)
 
 
 if __name__ == "__main__":

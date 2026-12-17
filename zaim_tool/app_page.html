@@ -115,7 +115,6 @@
         <div class="card"><h2>最後の同期</h2><div class="big" id="sync-when">—</div><div class="sub" id="sync-detail"></div></div>
         <div class="card"><h2>確認待ち</h2><div class="big" id="pending-count">—</div><div class="sub">「分類」のタブで見て、Zaim で手で分類する</div></div>
         <div class="card"><h2>最後の分類</h2><div class="big" id="classify-when">—</div><div class="sub" id="classify-detail"></div></div>
-        <div class="card"><h2>週次の自動実行</h2><div class="big" id="weekly-next">—</div><div class="sub" id="weekly-detail"></div></div>
       </div>
 
       <h3>同期とレポート</h3>
@@ -125,15 +124,6 @@
         <button class="act" type="button" data-action="report">レポートを作り直す</button>
       </div>
       <p class="hint">「データを更新して同期」は、Zaim の連携サービスの「データを更新する」を押して、銀行・カードの取り込みが終わるのを待ってから（ふだんは数分、最長15分）、今月と前の月を同期します。</p>
-
-      <h3>週次の自動実行（毎週日曜 9:00）</h3>
-      <div class="actions">
-        <button class="act" type="button" data-action="schedule_install">登録する</button>
-        <button class="act" type="button" data-action="schedule_remove" data-confirm="週次の自動実行の登録を外しますか？">登録を外す</button>
-        <button class="act" type="button" data-action="schedule_run" data-confirm="週次の自動実行を今すぐ動かしますか？ データの更新・同期のあと、分類して Zaim に書き込みます（確認はしません。Claude の費用がかかります）。">今すぐ動かす</button>
-        <button class="act" type="button" data-action="notify_test">通知を試す</button>
-      </div>
-      <p class="hint">「今すぐ動かす」は、登録したタスクを動かします。結果は Windows の通知と、data/logs/ の記録で分かります（この画面のログには出ません）。</p>
     </section>
 
     <section class="page" id="classify" hidden>
@@ -264,32 +254,12 @@ function showStatus(s) {
     setText("classify-when", when(c.finished_at || c.started_at));
     $("classify-detail").textContent = `${st[0]}（${c.mode === "weekly" ? "週次" : c.mode === "full" ? "全件チェック" : c.mode}、実行 ${c.id}）`;
   }
-  if (s.weekly) {
-    setText("weekly-next", `次回 ${s.weekly.next_run.replace(/:00$/, "")}`);
-    const r = s.weekly.last_result, ok = r === "0", never = r === "267011";
-    $("weekly-detail").textContent = never ? "まだ動いていません" :
-      `前回 ${s.weekly.last_run.replace(/:\d\d$/, "")}・` + (ok ? "成功" : `結果のコード ${r}（記録は data/logs/）`);
-    $("weekly-detail").className = "sub " + (ok || never ? "" : "warn");
-  } else {
-    setText("weekly-next", "登録されていません");
-    $("weekly-detail").textContent = "下の「登録する」で登録できる";
-  }
   $("report-when").textContent = s.report ? `作った日時: ${when(s.report)}` : "まだ作っていません";
   updateButtons();
 }
 
-// Zaim とやり取りしない操作（週次が動いていても押せる）
-const LOCAL = new Set(["report", "rules_check", "rules_draft", "rules_genres",
-                       "schedule_install", "schedule_remove", "schedule_run", "notify_test"]);
 function updateButtons() {
-  const s = lastStatus || {};
-  const busyOther = s.busy && !(s.job && s.job.running);
-  document.querySelectorAll("button.act, button.small[data-undo]").forEach(b => {
-    const action = b.dataset.action || "undo";
-    const blocked = busyOther && !LOCAL.has(action);
-    b.disabled = jobRunning || blocked;
-    b.title = blocked ? (s.busy === "weekly" ? "週次の自動実行が動いています" : "ほかの処理が動いています") : "";
-  });
+  document.querySelectorAll("button.act, button.small[data-undo]").forEach(b => { b.disabled = jobRunning; });
 }
 
 async function refreshStatus() {

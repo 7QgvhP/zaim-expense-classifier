@@ -1,6 +1,6 @@
 # 0008. 週次の自動実行はタスク スケジューラで動かし、確認なしで書き込み、Windows の通知で知らせる
 
-- ステータス: Accepted
+- ステータス: Superseded（[ADR 0012](0012-remove-weekly-automation.md) で、週次の自動実行を削除した）
 - 日付: 2026-12-13（v1.13.0）
 
 ## 背景（Context）

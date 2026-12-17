@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:  # 週次の通知の部分からも読むので、Playwright は型のためだけに読む
+if TYPE_CHECKING:  # Playwright は型のためだけに読む（読み込みを軽くするため）
     from playwright.sync_api import Page
 
 ONLINE_ACCOUNTS_URL = "https://zaim.net/online_accounts"
