@@ -6,6 +6,7 @@
 - 画面（ブラウザもコンソールも）は出さない。人の入力は待たない。
 - 出力は、すべて data/logs/ の記録のファイルに残す（コンソールがあれば、そこにも出す）。
 - 同期に失敗したら、分類はしない（前回の同期のままの DB で書き込まないため）。分類に失敗しても、レポートは作る。
+- アプリ（app）で Zaim とやり取りする処理が動いていたら、終わるまで待つ（最長 LOCK_WAIT_S 秒。lock.py）。
 """
 
 from __future__ import annotations
@@ -21,11 +22,15 @@ from pathlib import Path
 from typing import Callable, TextIO
 
 from zaim_tool.config import DATA_DIR, DB_PATH, REPORT_PATH
+from zaim_tool.lock import LOCK_PATH, RunLock
 from zaim_tool.refresh import RefreshResult
 
 LOG_DIR = DATA_DIR / "logs"
 # 残しておく記録のファイルの数（古いものから消す）
 KEEP_LOGS = 30
+# アプリで処理が動いていたときに、終わるのを待つ長さの上限（秒）と、確かめる間隔（秒）
+LOCK_WAIT_S = 30 * 60
+LOCK_POLL_S = 10
 # 通知に出す、失敗の理由らしい行
 _PROBLEM = re.compile(r"できませんでした|止めました|失敗|ありません|誤り")
 
@@ -150,12 +155,13 @@ def message(result: WeeklyResult) -> tuple[str, list[str]]:
         return "Zaim の週次の分類が終わりました", lines
     failed = next(s for s in result.steps if s.code != 0)
     lines = [f"{failed.name}: {failed.problem or '失敗しました'}"[:120]]
-    if failed.name != "同期":
+    if failed.name not in ("同期", "開始"):
         lines.append(numbers)
     return "Zaim の週次の実行で問題がありました", lines
 
 
-def run_weekly(notify: bool = True, log_dir: Path = LOG_DIR, refresh: bool = True) -> int:
+def run_weekly(notify: bool = True, log_dir: Path = LOG_DIR, refresh: bool = True, lock_path: Path = LOCK_PATH,
+               sleep: Callable[[float], None] | None = None) -> int:
     """週次の実行。成功なら 0、どこかで失敗したら 1。refresh が False なら、データの更新を押さずに同期する。"""
     from zaim_tool import cli
     from zaim_tool.notify import show_toast
@@ -171,18 +177,19 @@ def run_weekly(notify: bool = True, log_dir: Path = LOG_DIR, refresh: bool = Tru
         sys.stderr = _Tee(f, old_err, lines)
         try:
             print(f"週次の実行を始めます: {started:%Y-%m-%d %H:%M}")
-            first = _last_run_id()
-            sync_args = argparse.Namespace(all=False, from_month=None, headless=True, refresh=refresh)
-            code = _step("同期", lambda: cli.cmd_sync(sync_args), lines, result)
-            result.refresh = getattr(sync_args, "refresh_result", None)
-            if code == 0:
-                _step("分類と書き込み", lambda: cli.cmd_classify(argparse.Namespace(
-                    mode="weekly", dry_run=False, no_ai=False, rejudge=False, yes=True, headless=True)), lines, result)
-            _step("レポート", lambda: cli.cmd_report(argparse.Namespace(open=False, output=None)), lines, result)
-            try:
-                _classify_numbers(result, first)
-            except Exception:
-                traceback.print_exc()
+            lock = RunLock("weekly", lock_path)
+            if not lock.try_acquire():
+                print("アプリで Zaim とやり取りする処理が動いているので、終わるのを待ちます。")
+                kwargs = {"sleep": sleep} if sleep is not None else {}
+                if not lock.acquire(LOCK_WAIT_S, LOCK_POLL_S, **kwargs):
+                    problem = f"アプリの処理が {LOCK_WAIT_S // 60} 分で終わらず、週次を始められませんでした"
+                    print(problem)
+                    result.steps.append(StepResult("開始", 1, problem))
+            if result.ok:
+                try:
+                    _run_steps(cli, result, lines, refresh)
+                finally:
+                    lock.release()
             title, body = message(result)
             print(f"\n{title}")
             for t in body:
@@ -194,6 +201,22 @@ def run_weekly(notify: bool = True, log_dir: Path = LOG_DIR, refresh: bool = Tru
             sys.stdout, sys.stderr = old_out, old_err
     _cleanup(log_dir)
     return 0 if result.ok else 1
+
+
+def _run_steps(cli, result: WeeklyResult, lines: list[str], refresh: bool) -> None:
+    """同期 → 分類と書き込み → レポートを順に動かし、この回の件数を読む。"""
+    first = _last_run_id()
+    sync_args = argparse.Namespace(all=False, from_month=None, headless=True, refresh=refresh)
+    code = _step("同期", lambda: cli.cmd_sync(sync_args), lines, result)
+    result.refresh = getattr(sync_args, "refresh_result", None)
+    if code == 0:
+        _step("分類と書き込み", lambda: cli.cmd_classify(argparse.Namespace(
+            mode="weekly", dry_run=False, no_ai=False, rejudge=False, yes=True, headless=True)), lines, result)
+    _step("レポート", lambda: cli.cmd_report(argparse.Namespace(open=False, output=None)), lines, result)
+    try:
+        _classify_numbers(result, first)
+    except Exception:
+        traceback.print_exc()
 
 
 def _cleanup(log_dir: Path) -> None:

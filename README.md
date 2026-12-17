@@ -2,7 +2,7 @@
 
 Zaim の入出金データを取得してグラフ化し、支出のジャンルをルールと Claude で自動分類する、個人用の Windows ツール。
 
-- バージョン: 1.15.0
+- バージョン: 1.16.0
 - 現在の段階: フェーズ5（全件チェックでの書き込み）まで完了（[docs/spec.md](docs/spec.md#開発の段階)）
 
 ## 概要
@@ -14,6 +14,7 @@ Zaim の入出金データを取得してグラフ化し、支出のジャンル
 
 ## 主な機能
 
+- ブラウザで開くアプリで、ボタンからデータの更新・同期・レポートを動かし、レポートを見る（`app`）
 - Zaim の明細を、月ごとに取得して DB に保存する（`sync`）
 - DB から、分析用の HTML レポートを作る（`report`）
 - 支出のジャンルを、ルールと Claude で判定し、Zaim に書き込む（`classify`。`--dry-run` で書き込まずに試す）
@@ -34,6 +35,7 @@ python -m playwright install chromium
 Copy-Item .env.example .env   # ZAIM_EMAIL と ZAIM_PASSWORD を記入する
 python -m zaim_tool sync --all
 python -m zaim_tool report --open
+python -m zaim_tool app --shortcut   # デスクトップに、アプリを開くショートカットを作る
 ```
 
 詳しくは [docs/usage.md](docs/usage.md) を参照。
@@ -43,7 +45,7 @@ python -m zaim_tool report --open
 | ファイル | 内容 |
 |---|---|
 | [docs/spec.md](docs/spec.md) | 仕様（何をするか。開発の段階を含む） |
-| [docs/usage.md](docs/usage.md) | 使用方法（同期、レポート、分類、フェーズ0の検証手順） |
+| [docs/usage.md](docs/usage.md) | 使用方法（アプリ、同期、レポート、分類、フェーズ0の検証手順） |
 | [docs/architecture.md](docs/architecture.md) | 設計（どう作っているか。DB の構成を含む） |
 | [docs/development.md](docs/development.md) | 開発者向けガイド |
 | [docs/configuration.md](docs/configuration.md) | 設定リファレンス（`.env`、ルール、コマンドラインオプション） |

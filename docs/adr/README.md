@@ -33,3 +33,4 @@
 | [0008](0008-weekly-task-scheduler-and-toast.md) | 週次の自動実行はタスク スケジューラで動かし、確認なしで書き込み、Windows の通知で知らせる | Accepted | 2026-12-13 |
 | [0009](0009-full-check-writes-from-marked-csv.md) | 全件チェックは、試しの CSV で利用者が印を付けた明細だけを書き込む | Accepted | 2026-12-13 |
 | [0010](0010-press-renewal-before-weekly-sync.md) | 週次の同期の前に、連携サービスの「データを更新する」を押して、取り込みを待つ | Accepted | 2026-12-14 |
+| [0011](0011-local-web-app.md) | 操作の画面は、PC の中だけで動く Web アプリにし、ボタンから今のコマンドを動かす | Accepted | 2026-12-16 |

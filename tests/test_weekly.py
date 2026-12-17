@@ -10,6 +10,7 @@ from unittest import mock
 
 from zaim_tool import cli, notify, schedule, weekly
 from zaim_tool.db import connect, finish_run, start_run
+from zaim_tool.lock import RunLock
 from zaim_tool.refresh import RefreshResult
 
 
@@ -57,7 +58,8 @@ class WeeklyTest(unittest.TestCase):
 
         with mock.patch.object(cli, "cmd_sync", fake_sync), mock.patch.object(cli, "cmd_classify", fake_classify), \
                 mock.patch.object(cli, "cmd_report", fake_report):
-            return weekly.run_weekly(log_dir=self.dir / "logs", refresh=refresh)
+            return weekly.run_weekly(log_dir=self.dir / "logs", refresh=refresh, lock_path=self.dir / "run.lock",
+                                     sleep=lambda s: None)
 
     def log_text(self):
         return next((self.dir / "logs").glob("weekly-*.log")).read_text(encoding="utf-8")
@@ -109,6 +111,30 @@ class WeeklyTest(unittest.TestCase):
         self.assertEqual(self.run_weekly(refresh=False, refresh_result=RefreshResult(manual=3)), 0)
         self.assertFalse(self.calls[0][1].refresh)
         self.assertEqual(self.toasts[0][1], ["書き換え 0 件・確認待ち 0 件"])
+
+    def test_アプリの処理が終わらなければ始めない(self):
+        app_lock = RunLock("app", self.dir / "run.lock")
+        self.assertTrue(app_lock.try_acquire())
+        try:
+            self.assertEqual(self.run_weekly(), 1)
+        finally:
+            app_lock.release()
+        self.assertEqual(self.calls, [])  # 同期も分類もしない
+        title, lines, _ = self.toasts[0]
+        self.assertIn("問題がありました", title)
+        self.assertEqual(lines, ["開始: アプリの処理が 30 分で終わらず、週次を始められませんでした"])
+
+    def test_週次の間はロックをつかみ_終わったら外す(self):
+        held: list[str] = []
+
+        def classified():
+            from zaim_tool.lock import holder
+            held.append(holder(self.dir / "run.lock"))
+
+        self.run_weekly(classify_effect=classified)
+        self.assertEqual(held, ["weekly"])
+        from zaim_tool.lock import holder
+        self.assertEqual(holder(self.dir / "run.lock"), "")
 
     def test_古い記録のファイルを消す(self):
         logs = self.dir / "logs"

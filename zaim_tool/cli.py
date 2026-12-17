@@ -9,6 +9,7 @@
   rules     ルールの確認（check）、下書きづくり（draft）、ジャンルの一覧（genres）
   weekly    週次の自動実行（同期 → 分類と書き込み → レポート → 通知）。タスク スケジューラから使う
   schedule  週次の自動実行を、タスク スケジューラに登録する・外す・状態を見る・今すぐ動かす・通知を試す
+  app       ブラウザで開くアプリ（ボタンで同期・レポートなどを動かす）
 """
 
 from __future__ import annotations
@@ -83,6 +84,10 @@ def cmd_sync(args: argparse.Namespace) -> int:
           f"変化なし {result.total('unchanged')}、復活 {result.total('restored')}、削除の印 {result.total('deleted')}")
     for w in result.warnings:
         print(f"注意: {w}")
+    refreshed = getattr(args, "refresh_result", None)
+    if refreshed is not None:
+        for note in refreshed.notes():
+            print(f"注意: {note}")
     return 0
 
 
@@ -458,6 +463,16 @@ def cmd_schedule(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_app(args: argparse.Namespace) -> int:
+    from zaim_tool import app
+
+    if args.shortcut:
+        ok, text = app.create_shortcut()
+        print(f"デスクトップにショートカットを作りました: {text}" if ok else f"ショートカットを作れませんでした: {text}")
+        return 0 if ok else 1
+    return app.run_app(port=args.port, open_browser=not args.no_browser)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m zaim_tool", description="Zaim 家計分析・自動分類ツール")
     parser.add_argument("--version", action="version", version=__version__)
@@ -468,6 +483,8 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--all", action="store_true", help=f"{SYNC_START:%Y-%m} から今月までを取得する（初回用）")
     group.add_argument("--from", dest="from_month", metavar="YYYY-MM", help="指定した月から今月までを取得する")
     p_sync.add_argument("--headless", action="store_true", help="ブラウザの画面を表示しない")
+    p_sync.add_argument("--refresh", action="store_true",
+                        help="同期の前に、連携サービスの「データを更新する」を押し、取り込みが終わるのを待つ")
     p_sync.set_defaults(func=cmd_sync)
 
     p_report = sub.add_parser("report", help="DB から分析用の HTML レポートを作る")
@@ -510,6 +527,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_sched.add_argument("action", choices=("install", "remove", "status", "run", "notify-test"),
                          help="install: 登録する / remove: 外す / status: 状態を見る / run: 今すぐ動かす / notify-test: 通知を試す")
     p_sched.set_defaults(func=cmd_schedule)
+
+    from zaim_tool.app import DEFAULT_PORT
+
+    p_app = sub.add_parser("app", help="ブラウザで開くアプリを起動する")
+    p_app.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"待ち受ける番号（既定: {DEFAULT_PORT}）")
+    p_app.add_argument("--no-browser", action="store_true", help="起動したときに、ブラウザを開かない")
+    p_app.add_argument("--shortcut", action="store_true", help="デスクトップに、アプリを開くショートカットを作る")
+    p_app.set_defaults(func=cmd_app)
     return parser
 
 

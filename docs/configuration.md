@@ -45,6 +45,7 @@
 | `sync` | `--all` | 2025-01 から今月までを取得する（`--from` と同時に使えない） | フラグ | オフ | いいえ |
 | `sync` | `--from YYYY-MM` | 指定した月から今月までを取得する | 文字列 | なし（今月と前の月） | いいえ |
 | `sync` | `--headless` | ブラウザの画面を表示しない | フラグ | オフ | いいえ |
+| `sync` | `--refresh` | 同期の前に、連携サービスの「データを更新する」を押し、取り込みが終わるのを待つ | フラグ | オフ | いいえ |
 | `report` | `--open` | 作った後に、ブラウザで開く | フラグ | オフ | いいえ |
 | `report` | `--output PATH` | 出力先 | パス | `output/report.html` | いいえ |
 | `classify` | `--mode` | `weekly`（「未分類」「その他 / その他」だけ）または `full`（すべての支出） | 文字列 | `weekly` | いいえ |
@@ -60,6 +61,9 @@
 | `rules` | `check` / `draft` / `genres` | ルールの確認 / 下書きの作成 / ジャンルの一覧 | 文字列（位置引数） | なし | はい |
 | `weekly` | `--no-notify` | Windows の通知を出さない | フラグ | オフ | いいえ |
 | `weekly` | `--no-refresh` | 同期の前に、連携サービスの「データを更新する」を押さない | フラグ | オフ | いいえ |
+| `app` | `--port 番号` | アプリが待ち受ける番号 | 整数 | `8765` | いいえ |
+| `app` | `--no-browser` | 起動したときに、ブラウザを開かない | フラグ | オフ | いいえ |
+| `app` | `--shortcut` | デスクトップに、アプリを開くショートカットを作る（アプリは起動しない） | フラグ | オフ | いいえ |
 | `schedule` | `install` / `remove` / `status` / `run` / `notify-test` | タスクの登録 / 削除 / 状態 / 今すぐ実行 / 通知の試し | 文字列（位置引数） | なし | はい |
 
 検証用のスクリプト（`python -m tools.<名前>`）のオプションは、[usage.md](usage.md#フェーズ0の検証手順) を参照。
@@ -87,4 +91,11 @@
 | `TIME_LIMIT` | `zaim_tool/schedule.py` | 1回の実行の時間の上限 | `PT2H`（2時間） |
 | `REFRESH_TIMEOUT_S` / `REFRESH_POLL_S` | `zaim_tool/refresh.py` | 週次のデータの更新で、取り込みの終わりを待つ長さの上限と、状態を確かめる間隔（秒） | `900`（15分） / `30` |
 | `UPDATING_TITLE` / `MANUAL_TITLES` | `zaim_tool/refresh.py` | 連携サービスの画面の、取り込み中のまとまりの見出しと、自分で更新が必要なまとまりの見出し | `更新中` / `自分で更新`・`更新再開の操作待ち` |
+| `DEFAULT_PORT` | `zaim_tool/app.py` | アプリが待ち受ける番号の既定 | `8765` |
+| `APP_LOG_PATH` | `zaim_tool/app.py` | 窓を出さずに（`pythonw.exe` で）動かしたアプリの出力の記録 | `data/logs/app.log` |
+| `WEEKLY_CACHE_S` | `zaim_tool/app.py` | ホームに出す週次のタスクの状態を、タスク スケジューラから読み直す間隔（秒） | `60` |
+| `ACTIONS` | `zaim_tool/app.py` | アプリのボタンから動かせるコマンド | `refresh_sync`・`sync`・`report` |
+| `LOCK_PATH` | `zaim_tool/lock.py` | アプリと週次が重ならないための印のファイル | `data/run.lock` |
+| `LOCK_WAIT_S` / `LOCK_POLL_S` | `zaim_tool/weekly.py` | 週次が、アプリの処理の終わりを待つ長さの上限と、確かめる間隔（秒） | `1800`（30分） / `10` |
+| `MAX_OUTPUT` | `zaim_tool/jobs.py` | アプリのログの欄に残す出力の上限（文字） | `400000` |
 | `LOG_DIR` / `KEEP_LOGS` | `zaim_tool/weekly.py` | 週次の実行の記録の場所と、残す数 | `data/logs` / `30` |

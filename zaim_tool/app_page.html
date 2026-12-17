@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Zaim 家計ツール</title>
+<style>
+  /* 色は役割ごとの変数で定義し、ダークモードでは同じ役割の値を差し替える（レポートと同じ色） */
+  :root {
+    color-scheme: light;
+    --surface-0: #f4f4f2; --surface-1: #fcfcfb; --border: #e2e1dc;
+    --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #7a7974;
+    --accent: #2a78d6; --accent-text: #ffffff; --ok: #1a7f52; --warn: #a35f00; --bad: #c43c3b;
+    --log-bg: #f0efeb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-0: #121211; --surface-1: #1a1a19; --border: #33332f;
+      --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8e86;
+      --accent: #3987e5; --accent-text: #ffffff; --ok: #3fbf86; --warn: #e0a030; --bad: #e66767;
+      --log-bg: #0d0d0c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--surface-0); color: var(--text-primary); display: flex; flex-direction: column;
+    font-family: "Yu Gothic UI", "Meiryo", system-ui, sans-serif; font-size: 14px; line-height: 1.5;
+  }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 14px 24px 0; }
+  h1 { margin: 0; font-size: 18px; }
+  .version { color: var(--text-muted); font-size: 12px; }
+  header .spacer { flex: 1; }
+  nav.tabs { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--border); }
+  nav.tabs button {
+    border: 0; background: none; color: var(--text-secondary); padding: 10px 14px; cursor: pointer;
+    font: inherit; border-bottom: 2px solid transparent;
+  }
+  nav.tabs button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  section[hidden] { display: none !important; }
+  #home { padding: 16px 24px 24px; overflow: auto; max-width: 1100px; }
+  #report { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #report .bar { display: flex; gap: 12px; align-items: center; padding: 10px 24px; border-bottom: 1px solid var(--border); }
+  #report iframe { flex: 1; width: 100%; border: 0; background: var(--surface-0); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .card h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+  .card .big { font-size: 20px; font-weight: 600; }
+  .card .sub { color: var(--text-secondary); font-size: 12px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  h3 { font-size: 14px; margin: 20px 0 8px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button.act, button.primary, button.plain {
+    font: inherit; padding: 7px 14px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .hint { color: var(--text-muted); font-size: 12px; margin: 6px 0 0; }
+  label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--text-secondary); font-size: 13px; margin-left: 8px; }
+  .job { margin-top: 12px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; }
+  .job .head { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .job .head .title { font-weight: 600; }
+  .job .head .spacer { flex: 1; }
+  pre#log {
+    margin: 0; padding: 10px 12px; height: 320px; overflow: auto; background: var(--log-bg);
+    font-family: Consolas, "BIZ UDGothic", monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all;
+    border-radius: 0 0 8px 8px;
+  }
+  .msg { margin-top: 8px; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--bad); color: var(--bad); }
+  .msg[hidden] { display: none; }
+  dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); color: var(--text-primary);
+           padding: 18px 20px; max-width: 640px; width: 90vw; }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  dialog h2 { margin: 0 0 10px; font-size: 16px; }
+  dialog pre { white-space: pre-wrap; background: var(--log-bg); padding: 10px; border-radius: 6px; font-size: 12px;
+               max-height: 50vh; overflow: auto; margin: 0 0 14px; font-family: Consolas, "BIZ UDGothic", monospace; }
+  dialog .buttons { display: flex; gap: 8px; justify-content: flex-end; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Zaim 家計ツール</h1><span class="version" id="version"></span>
+  <span class="spacer"></span>
+  <button class="plain" id="quit" type="button">アプリを終了</button>
+</header>
+<nav class="tabs" role="tablist">
+  <button type="button" role="tab" data-tab="home" aria-selected="true">ホーム</button>
+  <button type="button" role="tab" data-tab="report" aria-selected="false">レポート</button>
+</nav>
+<main>
+  <section id="home">
+    <div class="cards">
+      <div class="card"><h2>最後の同期</h2><div class="big" id="sync-when">—</div><div class="sub" id="sync-detail"></div></div>
+      <div class="card"><h2>確認待ち</h2><div class="big" id="pending">—</div><div class="sub">レポートの「分類ログ」で見て、Zaim で手で分類する</div></div>
+      <div class="card"><h2>最後の分類</h2><div class="big" id="classify-when">—</div><div class="sub" id="classify-detail"></div></div>
+      <div class="card"><h2>週次の自動実行</h2><div class="big" id="weekly-next">—</div><div class="sub" id="weekly-detail"></div></div>
+    </div>
+
+    <h3>操作</h3>
+    <div class="actions">
+      <button class="primary act" type="button" data-action="refresh_sync">データを更新して同期</button>
+      <button class="act" type="button" data-action="sync">同期だけ</button>
+      <button class="act" type="button" data-action="report">レポートを作り直す</button>
+      <label class="check"><input type="checkbox" id="show-browser">ブラウザの画面を出す（ログインで止まるとき）</label>
+    </div>
+    <p class="hint">「データを更新して同期」は、Zaim の連携サービスの「データを更新する」を押して、銀行・カードの取り込みが終わるのを待ってから（ふだんは数分、最長15分）、今月と前の月を同期します。</p>
+    <div class="msg" id="error" hidden></div>
+
+    <div class="job" id="job" hidden>
+      <div class="head">
+        <span class="title" id="job-title"></span><span id="job-state"></span>
+        <span class="spacer"></span>
+        <button class="plain" type="button" id="stop">止める</button>
+      </div>
+      <pre id="log"></pre>
+    </div>
+  </section>
+
+  <section id="report" hidden>
+    <div class="bar">
+      <button class="act" type="button" data-action="report">レポートを作り直す</button>
+      <span class="hint" id="report-when"></span>
+    </div>
+    <iframe id="report-frame" title="家計レポート"></iframe>
+  </section>
+</main>
+
+<dialog id="ask">
+  <h2 id="ask-title">確認</h2>
+  <pre id="ask-text"></pre>
+  <div class="buttons" id="ask-buttons"></div>
+</dialog>
+
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+let jobOffset = 0, jobId = null, jobRunning = false, askedFor = null, reportLoaded = false, pollTimer = null;
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {"X-Token": TOKEN, "Content-Type": "application/json"},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && data.error) || `エラー（${res.status}）`);
+  return data;
+}
+
+// 日時（2026-12-14T09:03:12）を、短い表示（12/14 9:03）にする
+function when(text) {
+  if (!text) return "—";
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(text);
+  return m ? `${+m[2]}/${+m[3]} ${+m[4]}:${m[5]}` : text;
+}
+function setText(id, text, cls) { const e = $(id); e.textContent = text; e.className = e.className.replace(/\b(ok|warn|bad)\b/g, "").trim(); if (cls) e.classList.add(cls); }
+
+const RUN_STATUS = {ok: ["成功", "ok"], error: ["失敗", "bad"], running: ["実行中", "warn"]};
+
+function showStatus(s) {
+  $("version").textContent = `バージョン ${s.version}`;
+  if (s.last_sync) {
+    const st = RUN_STATUS[s.last_sync.status] || [s.last_sync.status, ""];
+    setText("sync-when", when(s.last_sync.finished_at || s.last_sync.started_at));
+    const n = s.last_sync.summary;
+    $("sync-detail").innerHTML = "";
+    const b = document.createElement("span"); b.textContent = st[0]; if (st[1]) b.className = st[1];
+    $("sync-detail").append(b, document.createTextNode(
+      n.added !== undefined ? `　追加 ${n.added}・更新 ${n.updated}・削除の印 ${n.deleted}` : ""));
+  } else {
+    setText("sync-when", s.db ? "まだありません" : "DB がありません");
+  }
+  if (s.pending === null) setText("pending", "—");
+  else setText("pending", `${s.pending} 件`, s.pending ? "warn" : "ok");
+  if (s.last_classify) {
+    const c = s.last_classify, st = RUN_STATUS[c.status] || [c.status, ""];
+    setText("classify-when", when(c.finished_at || c.started_at));
+    $("classify-detail").textContent = `${st[0]}（${c.mode === "weekly" ? "週次" : c.mode === "full" ? "全件チェック" : c.mode}、実行 ${c.id}）`;
+  }
+  if (s.weekly) {
+    setText("weekly-next", `次回 ${s.weekly.next_run.replace(/:00$/, "")}`);
+    const r = s.weekly.last_result, ok = r === "0";
+    $("weekly-detail").textContent = `前回 ${s.weekly.last_run.replace(/:\d\d$/, "")}・` +
+      (ok ? "成功" : /^267011$/.test(r) ? "まだ動いていません" : `結果のコード ${r}（記録は data/logs/）`);
+    $("weekly-detail").className = "sub " + (ok || r === "267011" ? "" : "warn");
+  } else {
+    setText("weekly-next", "登録されていません");
+    $("weekly-detail").textContent = "python -m zaim_tool schedule install で登録する";
+  }
+  $("report-when").textContent = s.report ? `作った日時: ${when(s.report)}` : "まだ作っていません";
+  const busyOther = s.busy && !(s.job && s.job.running);
+  document.querySelectorAll("button.act").forEach(b => {
+    b.disabled = jobRunning || (busyOther && b.dataset.action !== "report");
+    b.title = busyOther ? (s.busy === "weekly" ? "週次の自動実行が動いています" : "ほかの処理が動いています") : "";
+  });
+}
+
+async function refreshStatus() {
+  try { showStatus(await api("/api/status")); } catch (e) { showError(e.message); }
+}
+
+function showError(text) { const e = $("error"); e.textContent = text; e.hidden = !text; }
+
+async function pollJob() {
+  clearTimeout(pollTimer);
+  let job;
+  try { job = await api(`/api/job?offset=${jobOffset}`); } catch (e) { showError(e.message); pollTimer = setTimeout(pollJob, 3000); return; }
+  if (!job) return;
+  if (job.id !== jobId) { jobId = job.id; jobOffset = 0; $("log").textContent = ""; return pollJob(); }
+  $("job").hidden = false;
+  $("job-title").textContent = job.title;
+  const log = $("log"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  if (job.output) log.append(document.createTextNode(job.output));
+  if (atBottom) log.scrollTop = log.scrollHeight;
+  jobOffset = job.offset;
+  const wasRunning = jobRunning;
+  jobRunning = job.running;
+  $("stop").hidden = !job.running;
+  if (job.running) {
+    setText("job-state", job.question ? "（答えを待っています）" : "（動いています…）", "warn");
+  } else if (job.stopped) {
+    setText("job-state", "（止めました）", "warn");
+  } else {
+    setText("job-state", job.code === 0 ? "（終わりました）" : `（問題がありました。コード ${job.code}）`, job.code === 0 ? "ok" : "bad");
+  }
+  if (job.question && askedFor !== job.offset) { askedFor = job.offset; ask(job.question); }
+  if (!job.question && $("ask").open) $("ask").close();
+  if (job.running) pollTimer = setTimeout(pollJob, 1000);
+  else if (wasRunning) {
+    refreshStatus();
+    if (job.title.includes("レポート") && job.code === 0) loadReport(true);
+  }
+}
+
+function ask(q) {
+  $("ask-title").textContent = q.kind === "yesno" ? "確認" : "操作を待っています";
+  $("ask-text").textContent = q.text;
+  const box = $("ask-buttons"); box.innerHTML = "";
+  const add = (label, value, primary) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+    b.className = primary ? "primary" : "plain";
+    b.onclick = async () => {
+      $("ask").close();
+      try { await api("/api/job/answer", {answer: value}); } catch (e) { showError(e.message); }
+      pollJob();
+    };
+    box.append(b);
+  };
+  if (q.kind === "yesno") { add("いいえ", "no", false); add("はい", "yes", true); }
+  else add("できました（続ける）", "enter", true);
+  $("ask").showModal();
+}
+// ダイアログを Esc で閉じたときは、答えずに閉じたことにしない（もう一度出す）
+$("ask").addEventListener("cancel", (e) => e.preventDefault());
+
+async function start(action) {
+  showError("");
+  try {
+    await api("/api/jobs", {action, options: {show_browser: $("show-browser").checked}});
+    jobRunning = true; jobId = null; askedFor = null;
+    document.querySelectorAll("button.act").forEach(b => b.disabled = true);
+    if (action === "report") selectTab("home");
+    pollJob();
+  } catch (e) { showError(e.message); }
+}
+
+document.querySelectorAll("button.act").forEach(b => b.addEventListener("click", () => start(b.dataset.action)));
+$("stop").addEventListener("click", async () => {
+  if (!confirm("止めますか？ Zaim とのやり取りの途中で止めると、その回の同期は記録に「失敗」と残ります（DB の明細は変わりません）。")) return;
+  try { await api("/api/job/stop", {}); } catch (e) { showError(e.message); }
+});
+$("quit").addEventListener("click", async () => {
+  if (jobRunning && !confirm("動いている処理を止めて、アプリを終了しますか？")) return;
+  if (!jobRunning && !confirm("アプリを終了しますか？")) return;
+  try { await api("/api/quit", {}); } catch (e) { /* 終わる途中で切れても構わない */ }
+  document.body.innerHTML = "<p style='padding:24px'>アプリを終了しました。このタブは閉じてかまいません。</p>";
+});
+
+function loadReport(force) {
+  if (reportLoaded && !force) return;
+  $("report-frame").src = `/report?t=${encodeURIComponent(TOKEN)}&v=${Date.now()}`;
+  reportLoaded = true;
+}
+function selectTab(name) {
+  document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  $("home").hidden = name !== "home";
+  $("report").hidden = name !== "report";
+  if (name === "report") loadReport(false);
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => selectTab(b.dataset.tab)));
+
+refreshStatus();
+pollJob();
+setInterval(() => { if (!jobRunning) refreshStatus(); }, 15000);
+</script>
+</body>
+</html>

@@ -75,7 +75,9 @@ def task_xml(user: str, command: Path, workdir: Path) -> str:
 
 
 def _schtasks(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["schtasks", *args], capture_output=True, text=True, encoding="mbcs", errors="replace")
+    # 窓の無いアプリ（pythonw.exe）から呼んでも、コンソールの窓を一瞬出さないようにする
+    return subprocess.run(["schtasks", *args], capture_output=True, text=True, encoding="mbcs", errors="replace",
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def current_user() -> str:
@@ -111,3 +113,21 @@ def run_now() -> tuple[bool, str]:
     """登録したタスクを、今すぐ実行する（動作の確認用）。"""
     r = _schtasks("/Run", "/TN", TASK_NAME)
     return r.returncode == 0, (r.stdout + r.stderr).strip()
+
+
+def summary() -> dict[str, str] | None:
+    """タスクの次の実行日時・前回の実行日時・前回の結果（アプリのホームに出す）。登録されていなければ None。
+
+    schtasks の CSV の列の順は、表示の言語によらず決まっている（2: 次回の実行時刻、3: 状態、5: 前回の実行時刻、6: 前回の結果）。
+    """
+    import csv
+    import io
+
+    r = _schtasks("/Query", "/TN", TASK_NAME, "/V", "/FO", "CSV", "/NH")
+    if r.returncode != 0:
+        return None
+    rows = [row for row in csv.reader(io.StringIO(r.stdout)) if len(row) > 6]
+    if not rows:
+        return None
+    row = rows[0]
+    return {"next_run": row[2], "state": row[3], "last_run": row[5], "last_result": row[6]}
