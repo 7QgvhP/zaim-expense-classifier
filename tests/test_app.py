@@ -201,6 +201,50 @@ class ServerTest(unittest.TestCase):
         self.request("POST", "/api/jobs", {"action": "sync", "options": {"show_browser": True}})
         self.assertEqual(self.commands[-1], ["sync"])
 
+    def finish_job(self):
+        self.assertTrue(wait_until(lambda: not self.app.runner.current.running))
+
+    def test_段階2の操作のコマンド(self):
+        cases = [
+            ("classify_dry", {"no_ai": True}, ["classify", "--no-ai", "--dry-run"]),
+            ("classify_dry", {}, ["classify", "--dry-run"]),
+            ("classify_write", {}, ["classify", "--headless"]),
+            ("classify_write", {"no_ai": True, "show_browser": True}, ["classify", "--no-ai"]),
+            ("undo_run", {"run": 18}, ["undo", "--run", "18", "--headless"]),
+            ("undo_change", {"change": "7", "show_browser": True}, ["undo", "--change", "7"]),
+            ("rules_check", {}, ["rules", "check"]),
+            ("rules_draft", {}, ["rules", "draft"]),
+            ("rules_genres", {}, ["rules", "genres"]),
+            ("schedule_install", {}, ["schedule", "install"]),
+            ("schedule_remove", {}, ["schedule", "remove"]),
+            ("schedule_run", {}, ["schedule", "run"]),
+            ("notify_test", {}, ["schedule", "notify-test"]),
+        ]
+        for action, options, expected in cases:
+            status, text = self.request("POST", "/api/jobs", {"action": action, "options": options})
+            self.assertEqual(status, 200, (action, text))
+            self.assertEqual(self.commands[-1], expected)
+            self.finish_job()
+
+    def test_取り消しの番号がおかしければ動かさない(self):
+        for value in (None, "", "abc", "-1", 0, "1; rm", True, 1.5, ["1"]):
+            status, text = self.request("POST", "/api/jobs", {"action": "undo_run", "options": {"run": value}})
+            self.assertEqual(status, 400, value)
+            self.assertIn("番号が正しくありません", json.loads(text)["error"])
+        self.assertEqual(self.commands, [])
+        self.assertEqual(holder(self.lock_path), "")  # 番号の誤りでは、ロックをつかまない
+
+    def test_分類の記録(self):
+        conn = connect(self.db)
+        run_id = start_run(conn, "classify", "weekly")
+        finish_run(conn, run_id, "ok", {})
+        conn.close()
+        status, text = self.request("GET", "/api/log")
+        self.assertEqual(status, 200)
+        data = json.loads(text)
+        self.assertEqual([r["id"] for r in data["runs"]], [run_id])
+        self.assertEqual((data["changes"], data["pending"]), ([], []))
+
     def test_週次が動いていたら同期を始めない(self):
         weekly_lock = RunLock("weekly", self.lock_path)
         self.assertTrue(weekly_lock.try_acquire())
@@ -209,7 +253,9 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(status, 409)
             self.assertIn("週次の自動実行が動いています", json.loads(text)["error"])
             self.assertEqual(json.loads(self.request("GET", "/api/status")[1])["busy"], "weekly")
-            # レポートは Zaim とやり取りしないので、作れる
+            self.assertEqual(self.request("POST", "/api/jobs", {"action": "classify_write"})[0], 409)
+            self.assertEqual(self.request("POST", "/api/jobs", {"action": "undo_run", "options": {"run": 1}})[0], 409)
+            # レポートやルールは Zaim とやり取りしないので、動かせる
             self.assertEqual(self.request("POST", "/api/jobs", {"action": "report"})[0], 200)
         finally:
             weekly_lock.release()

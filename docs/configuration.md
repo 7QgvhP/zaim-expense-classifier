@@ -94,7 +94,7 @@
 | `DEFAULT_PORT` | `zaim_tool/app.py` | アプリが待ち受ける番号の既定 | `8765` |
 | `APP_LOG_PATH` | `zaim_tool/app.py` | 窓を出さずに（`pythonw.exe` で）動かしたアプリの出力の記録 | `data/logs/app.log` |
 | `WEEKLY_CACHE_S` | `zaim_tool/app.py` | ホームに出す週次のタスクの状態を、タスク スケジューラから読み直す間隔（秒） | `60` |
-| `ACTIONS` | `zaim_tool/app.py` | アプリのボタンから動かせるコマンド | `refresh_sync`・`sync`・`report` |
+| `ACTIONS` | `zaim_tool/app.py` | アプリのボタンから動かせるコマンド | 同期（`refresh_sync`・`sync`）、`report`、分類（`classify_dry`・`classify_write`）、取り消し（`undo_run`・`undo_change`）、ルール（`rules_check`・`rules_draft`・`rules_genres`）、週次（`schedule_install`・`schedule_remove`・`schedule_run`・`notify_test`） |
 | `LOCK_PATH` | `zaim_tool/lock.py` | アプリと週次が重ならないための印のファイル | `data/run.lock` |
 | `LOCK_WAIT_S` / `LOCK_POLL_S` | `zaim_tool/weekly.py` | 週次が、アプリの処理の終わりを待つ長さの上限と、確かめる間隔（秒） | `1800`（30分） / `10` |
 | `MAX_OUTPUT` | `zaim_tool/jobs.py` | アプリのログの欄に残す出力の上限（文字） | `400000` |

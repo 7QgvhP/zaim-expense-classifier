@@ -124,7 +124,7 @@ def build_log(conn: sqlite3.Connection) -> dict[str, Any]:
     ):
         detail = (json.loads(c["before_json"]).get("detail") or {})
         changes.append({
-            "run": c["run_id"], "money_id": c["money_id"], "date": c["date"], "place": c["place"], "name": c["name"],
+            "id": c["id"], "run": c["run_id"], "money_id": c["money_id"], "date": c["date"], "place": c["place"], "name": c["name"],
             "amount": c["amount"],
             "before": _genre_text(genres, c["before_genre_id"], (detail.get("category_name"), detail.get("label"))),
             "after": _genre_text(genres, c["after_genre_id"]),

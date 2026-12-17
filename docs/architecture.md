@@ -39,7 +39,7 @@ flowchart LR
 | `zaim_tool/config.py` | `.env` の読み込みと、フォルダの場所・同期の範囲の定義 |
 | `zaim_tool/browser.py` | くふうID でのログインと、ログイン状態（`data/session/state.json`）の保存・再利用 |
 | `zaim_tool/zaim_web.py` | Zaim の画面が裏でやり取りするデータの読み取りと比較、画面の操作でのジャンルの書き換え。調査で分かった通信の一覧もここに書いてある |
-| `zaim_tool/app.py`、`app_page.html` | ブラウザで開くアプリ（ショートカットは `pythonw.exe` で起動し、ターミナルの窓を出さない。そのときの出力は `data/logs/app.log`。標準の `http.server` で、127.0.0.1 だけで待ち受ける。合言葉と Host の確認、ホームの状態、レポートの表示、ボタンからのコマンドの起動） |
+| `zaim_tool/app.py`、`app_page.html` | ブラウザで開くアプリ（ショートカットは `pythonw.exe` で起動し、ターミナルの窓を出さない。そのときの出力は `data/logs/app.log`。標準の `http.server` で、127.0.0.1 だけで待ち受ける。合言葉と Host の確認、ホームの状態、分類の記録（`report.build_log` を使う）、レポートの表示、ボタンからのコマンドの起動） |
 | `zaim_tool/jobs.py` | アプリのボタンから、コマンドを別のプロセスで動かす（アプリが `pythonw.exe` で動いていても、子は `python.exe` を窓なし（`CREATE_NO_WINDOW`）で動かす。出力を貯めて画面に渡す。「(y/N)」や「Enter」の確認を見つけて、画面の答えを入力に書く。同時に1つだけ） |
 | `zaim_tool/lock.py` | Zaim とやり取りする処理を同時に1つにするためのロック（`data/run.lock` をファイルのロックでつかむ。プロセスが終われば OS が外す） |
 | `zaim_tool/refresh.py` | 連携サービスの「データを更新する」を押し、取り込みが終わるのを待つ（週次の同期の前。`cli.py` の `sync` が、`refresh` の指定があるときに呼ぶ） |

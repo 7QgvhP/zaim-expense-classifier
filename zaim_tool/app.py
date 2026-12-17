@@ -45,24 +45,79 @@ class Action:
     zaim: bool  # Zaim とやり取りする（ロックが要る）
 
 
+def _headless(args: list[str], options: dict) -> list[str]:
+    """「ブラウザの画面を出す」に印が無ければ、画面を出さない（--headless）。"""
+    return args if options.get("show_browser") else args + ["--headless"]
+
+
 def _sync_args(refresh: bool) -> Callable[[dict], list[str]]:
+    return lambda o: _headless(["sync"] + (["--refresh"] if refresh else []), o)
+
+
+def _classify_args(dry_run: bool) -> Callable[[dict], list[str]]:
     def build(options: dict) -> list[str]:
-        args = ["sync"] + (["--refresh"] if refresh else [])
-        return args if options.get("show_browser") else args + ["--headless"]
+        args = ["classify"] + (["--no-ai"] if options.get("no_ai") else [])
+        return args + ["--dry-run"] if dry_run else _headless(args, options)
     return build
 
 
-# 画面から動かせる処理（これ以外は受け付けない）
+def _number(options: dict, name: str) -> int:
+    """画面から受け取った番号（実行番号・記録の番号）。正の整数でなければ ValueError。"""
+    value = options.get(name)
+    if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).isdigit() or int(value) <= 0:
+        raise ValueError("番号が正しくありません")
+    return int(value)
+
+
+def _undo_args(target: str) -> Callable[[dict], list[str]]:
+    return lambda o: _headless(["undo", f"--{target}", str(_number(o, target))], o)
+
+
+# 画面から動かせる処理（これ以外は受け付けない）。zaim=True のものは、週次と重ならないようロックをつかむ
+# （分類の試しは Zaim に書かないが、週次と同じ DB の判定を書くので、重ねない）
 ACTIONS: dict[str, Action] = {
     "refresh_sync": Action("データを更新して同期", _sync_args(True), zaim=True),
     "sync": Action("同期", _sync_args(False), zaim=True),
     "report": Action("レポートを作り直す", lambda o: ["report"], zaim=False),
+    "classify_dry": Action("週次の分類を試す（書き込まない）", _classify_args(True), zaim=True),
+    "classify_write": Action("週次の分類をして書き込む", _classify_args(False), zaim=True),
+    "undo_run": Action("実行の書き換えをすべて取り消す", _undo_args("run"), zaim=True),
+    "undo_change": Action("書き換えを1件取り消す", _undo_args("change"), zaim=True),
+    "rules_check": Action("ルールを確かめる", lambda o: ["rules", "check"], zaim=False),
+    "rules_draft": Action("ルールの下書きを作る", lambda o: ["rules", "draft"], zaim=False),
+    "rules_genres": Action("ジャンルの一覧", lambda o: ["rules", "genres"], zaim=False),
+    "schedule_install": Action("週次の自動実行を登録する", lambda o: ["schedule", "install"], zaim=False),
+    "schedule_remove": Action("週次の自動実行を外す", lambda o: ["schedule", "remove"], zaim=False),
+    "schedule_run": Action("週次の自動実行を今すぐ動かす", lambda o: ["schedule", "run"], zaim=False),
+    "notify_test": Action("通知を試す", lambda o: ["schedule", "notify-test"], zaim=False),
 }
+# 週次のタスクを変える処理（終わったら、ホームの週次の表示を読み直す）
+SCHEDULE_ACTIONS = ("schedule_install", "schedule_remove", "schedule_run")
+
+
+def classify_log(db_path: Path) -> dict[str, Any]:
+    """分類のタブに出す、確認待ちの明細と、書き換えの記録（新しい順）。DB は読むだけ。"""
+    if not db_path.exists():
+        return {"runs": [], "changes": [], "pending": []}
+    from zaim_tool.db import connect
+    from zaim_tool.report import build_log
+
+    conn = connect(db_path)
+    try:
+        return build_log(conn)
+    finally:
+        conn.close()
 
 
 # 週次のタスクの状態を読み直す間隔（秒）。ホームは15秒ごとに状態を読むので、schtasks を毎回は動かさない
 WEEKLY_CACHE_S = 60
 _weekly_cache: tuple[float, dict[str, str] | None] | None = None
+
+
+def forget_weekly() -> None:
+    """週次のタスクを変えたあと、次にホームを読むときに読み直すようにする。"""
+    global _weekly_cache
+    _weekly_cache = None
 
 
 def _weekly_summary() -> dict[str, str] | None:
@@ -144,8 +199,11 @@ class App:
         def after(job) -> None:
             if lock is not None:
                 lock.release()
+            if name in SCHEDULE_ACTIONS:
+                forget_weekly()
 
-        job = self.runner.start(action.title, self.command(action.args(options)), before=before, after=after)
+        argv = self.command(action.args(options))  # 番号の誤りなどは、ロックをつかむ前に止める
+        job = self.runner.start(action.title, argv, before=before, after=after)
         return job.to_dict()
 
 
@@ -219,6 +277,11 @@ class Handler(BaseHTTPRequestHandler):
             job = app.runner.current
             status["job"] = {"title": job.title, "running": job.running} if job else None
             self._json(status)
+        elif path == "/api/log":
+            try:
+                self._json(classify_log(app.db_path))
+            except Exception as e:
+                self._json({"error": f"分類の記録を読めませんでした: {e}"}, 500)
         elif path == "/api/job":
             job = app.runner.current
             offset = int((query.get("offset") or ["0"])[0] or 0)
