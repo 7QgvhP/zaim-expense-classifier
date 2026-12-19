@@ -59,6 +59,12 @@
   }
   .seg button + button { border-left: 1px solid var(--border); }
   .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .card-head { display: flex; align-items: center; gap: 12px; }
+  .back {
+    border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-secondary);
+    padding: 2px 10px; cursor: pointer; font: inherit; font-size: 12px;
+  }
+  .back:hover { color: var(--text-primary); }
   select {
     font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
     background: var(--surface-1); color: var(--text-primary);
@@ -122,7 +128,7 @@
       <div><label for="period">構成比・表の期間</label><select id="period"></select></div>
     </div>
     <div class="grid">
-      <div class="card wide"><h2 id="t-trend"></h2><div class="sub" id="s-trend"></div><div class="chart main-chart" id="c-trend"></div></div>
+      <div class="card wide"><div class="card-head"><h2 id="t-trend"></h2><button class="back" type="button" id="trend-back" hidden>← カテゴリ別に戻る</button></div><div class="sub" id="s-trend"></div><div class="chart main-chart" id="c-trend"></div></div>
       <div class="card"><h2 id="t-share"></h2><div class="sub" id="s-share"></div><div class="chart" id="c-share"></div></div>
       <div class="card"><h2 id="t-years"></h2><div class="sub">月ごとの合計を、年ごとの線で比べる（「年ごとのみ含める」の明細は入らない）</div><div class="chart" id="c-years"></div></div>
       <div class="card"><h2>収支</h2><div class="sub" id="s-balance"></div><div class="chart" id="c-balance"></div></div>
@@ -237,10 +243,31 @@ function drawTrend() {
   const target = state.category ? `「${state.category}」のジャンル別` : "カテゴリ別";
   document.getElementById("t-trend").textContent = `${MODE_NAME[state.mode]}の${target}の推移`;
   document.getElementById("s-trend").textContent = state.unit === "year" ? "年ごとの合計" : "月ごとの合計";
+  document.getElementById("trend-back").hidden = !state.category;
   const layout = baseLayout({ barmode: "stack", bargap: 0.35 });
   Object.assign(layout.xaxis, periodTicks(ps));
   Plotly.react("c-trend", traces, layout, CONFIG);
+  const gd = document.getElementById("c-trend");
+  if (gd.on && !gd.dataset.hooked) {  // 凡例の操作を見張る（1回だけ登録する）
+    gd.on("plotly_restyle", onTrendRestyle);
+    gd.dataset.hooked = "1";
+  }
 }
+// カテゴリ別の推移で、凡例の操作により表示中のカテゴリが1つだけになったら、
+// そのカテゴリのジャンル別に掘り下げる（上の「カテゴリ」で選んだのと同じ。ほかのグラフも切り替わる）
+function onTrendRestyle() {
+  if (state.category) return;
+  const traces = document.getElementById("c-trend").data || [];
+  const shown = traces.filter((t) => t.visible !== false && t.visible !== "legendonly");
+  if (traces.length < 2 || shown.length !== 1) return;
+  selectCategory(shown[0].name);
+}
+function selectCategory(name) {
+  state.category = name;
+  document.getElementById("category").value = name;
+  drawAll();
+}
+document.getElementById("trend-back").addEventListener("click", () => selectCategory(""));
 
 // ---- 2. 構成比（ドーナツ） と 表 ----
 function shareData() {

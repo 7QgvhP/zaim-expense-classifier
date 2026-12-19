@@ -63,6 +63,45 @@ class ReportPageTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(result, {"pending": 1, "changes": 2, "runs": 3, "bold": 0, "now": 1, "changes_16": 1})
 
+    def test_推移で1つのカテゴリだけにするとジャンル別に掘り下げる(self):
+        # 凡例の操作を真似るため、グラフの部品の代わりに、受け取ったデータと見張りの登録を覚えるものを使う
+        fake = """window.Plotly = { react(id, data) {
+            const gd = document.getElementById(id); gd.data = data;
+            if (!gd.on) { gd.handlers = {}; gd.on = (ev, f) => { gd.handlers[ev] = f; }; } } };"""
+        rows = [["2026-11", "payment", "食費", "食料品", "all", 3000], ["2026-11", "payment", "食費", "外食", "all", 2000],
+                ["2026-11", "payment", "交通", "電車", "all", 1000]]
+        payload = {**self.payload, "months": ["2026-11"], "rows": rows,
+                   "categories": {"payment": ["食費", "交通"], "income": []},
+                   "genres": {"payment|食費": ["食料品", "外食"], "payment|交通": ["電車"]}}
+        errors: list[str] = []
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_content(render_html(payload, plotly_js=fake))
+                names = lambda: page.evaluate("document.getElementById('c-trend').data.map(t => t.name)")
+                self.assertEqual(names(), ["食費", "交通"])
+                self.assertTrue(page.locator("#trend-back").is_hidden())
+                # 「交通」を凡例で隠し、「食費」だけにする
+                page.evaluate("""() => { const gd = document.getElementById('c-trend');
+                    gd.data[1].visible = 'legendonly'; gd.handlers.plotly_restyle(); }""")
+                self.assertEqual(page.input_value("#category"), "食費")
+                self.assertEqual(sorted(names()), ["外食", "食料品"])
+                self.assertIn("「食費」のジャンル別", page.text_content("#t-trend"))
+                self.assertIn("「食費」のジャンル別", page.text_content("#t-share"))  # ほかのグラフも切り替わる
+                # ジャンル別のときは、凡例で1つにしても、さらには掘り下げない
+                page.evaluate("""() => { const gd = document.getElementById('c-trend');
+                    gd.data[1].visible = 'legendonly'; gd.handlers.plotly_restyle(); }""")
+                self.assertEqual(page.input_value("#category"), "食費")
+                page.click("#trend-back")
+                self.assertEqual(page.input_value("#category"), "")
+                self.assertEqual(names(), ["食費", "交通"])
+                self.assertTrue(page.locator("#trend-back").is_hidden())
+            finally:
+                browser.close()
+        self.assertEqual(errors, [])
+
     def test_記録が無くても動く(self):
         errors, result = self.open(self.payload)
         self.assertEqual(errors, [])
