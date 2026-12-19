@@ -101,15 +101,15 @@
   <button class="plain" id="quit" type="button">アプリを終了</button>
 </header>
 <nav class="tabs" role="tablist">
-  <button type="button" role="tab" data-tab="home" aria-selected="true">ホーム</button>
+  <button type="button" role="tab" data-tab="report" aria-selected="true">レポート</button>
+  <button type="button" role="tab" data-tab="home" aria-selected="false">ホーム</button>
   <button type="button" role="tab" data-tab="classify" aria-selected="false">分類</button>
   <button type="button" role="tab" data-tab="rules" aria-selected="false">ルール</button>
-  <button type="button" role="tab" data-tab="report" aria-selected="false">レポート</button>
   <span class="spacer"></span>
   <label class="check" title="同期・書き込み・取り消しで、ブラウザの画面を出す"><input type="checkbox" id="show-browser">ブラウザの画面を出す（ログインで止まるとき）</label>
 </nav>
 <main>
-  <div id="work">
+  <div id="work" hidden>
     <section class="page" id="home">
       <div class="cards">
         <div class="card"><h2>最後の同期</h2><div class="big" id="sync-when">—</div><div class="sub" id="sync-detail"></div></div>
@@ -172,7 +172,7 @@
     </div>
   </div>
 
-  <section id="report" hidden>
+  <section id="report">
     <div class="bar">
       <button class="act" type="button" data-action="report">レポートを作り直す</button>
       <span class="hint" id="report-when"></span>
@@ -192,7 +192,7 @@
 const TOKEN = "__TOKEN__";
 const $ = (id) => document.getElementById(id);
 let jobOffset = 0, jobId = null, jobRunning = false, askedFor = null, reportLoaded = false, pollTimer = null;
-let lastStatus = null, logData = null, currentTab = "home", lastAction = null;
+let lastStatus = null, logData = null, currentTab = "report", lastAction = null;
 
 async function api(path, body) {
   const res = await fetch(path, {
@@ -424,6 +424,7 @@ function selectTab(name) {
 }
 document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => selectTab(b.dataset.tab)));
 
+selectTab("report");  // 開いたときは、レポートを出す
 refreshStatus();
 pollJob();
 setInterval(() => { if (!jobRunning) refreshStatus(); }, 15000);
