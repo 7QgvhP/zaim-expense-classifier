@@ -444,7 +444,17 @@ document.getElementById("meta").textContent =
 document.getElementById("note").textContent =
   `集計から除いたもの: 振替 ${DATA.excluded.transfer} 件、Zaim の「集計の設定」が「常に含めない」の明細 ${DATA.excluded.calc_never} 件。`
   + "「年ごとのみ含める」の明細は、単位が「年」のときだけ集計に入る。品目が複数ある明細は、品目ごとのジャンルで集計する。";
-if (DATA.months.length) drawAll();
+if (DATA.months.length) {
+  drawAll();
+  // 凡例の文字の幅は、描いたときの文字の形で決まる。文字の形の読み込みが終わってから、もう一度描く
+  // （読み込みの前に描くと、凡例の文字が見切れることがある）
+  if (document.fonts) document.fonts.ready.then(drawAll);
+  // 見えない場所（アプリのタブの裏など）で読み込まれたときは、大きさが 0 で描かれて崩れるので、見えたときに描き直す
+  let hiddenDraw = !document.documentElement.clientWidth;
+  window.addEventListener("resize", () => {
+    if (hiddenDraw && document.documentElement.clientWidth) { hiddenDraw = false; drawAll(); }
+  });
+}
 else document.getElementById("tab-analysis").innerHTML = '<div class="card placeholder">集計できる明細がありません。先に sync を実行してください。</div>';
 </script>
 </body>

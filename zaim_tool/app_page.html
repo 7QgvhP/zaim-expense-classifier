@@ -360,7 +360,11 @@ async function pollJob() {
     if (wasRunning) {
       refreshStatus();
       loadLog();
-      if (job.title.includes("レポート") && job.code === 0) loadReport(true);
+      // レポートは、見えているときだけ読み込む（隠れたまま読み込むと、グラフの凡例が崩れるため）。
+      // 隠れているときは、次に「レポート」のタブを開いたときに読み込む
+      if (job.title.includes("レポート") && job.code === 0) {
+        if (currentTab === "report") loadReport(true); else reportLoaded = false;
+      }
     }
     updateButtons();
   }
