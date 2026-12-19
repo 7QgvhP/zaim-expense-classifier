@@ -81,7 +81,6 @@
   th, td { padding: 6px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
   td.num, th.num { text-align: right; }
   th { color: var(--text-secondary); font-weight: 600; font-size: 12px; }
-  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
   .note { color: var(--text-muted); font-size: 12px; margin-top: 16px; }
   .log { display: grid; gap: 16px; }
   .log .card { padding-bottom: 14px; }
@@ -125,14 +124,13 @@
         <button data-value="month" aria-pressed="true">月</button><button data-value="year" aria-pressed="false">年</button>
       </span></div>
       <div><label for="category">カテゴリ</label><select id="category"></select></div>
-      <div><label for="period">構成比・表の期間</label><select id="period"></select></div>
+      <div><label for="period">構成比の期間</label><select id="period"></select></div>
     </div>
     <div class="grid">
       <div class="card wide"><div class="card-head"><h2 id="t-trend"></h2><button class="back" type="button" id="trend-back" hidden>← カテゴリ別に戻る</button></div><div class="sub" id="s-trend"></div><div class="chart main-chart" id="c-trend"></div></div>
       <div class="card"><h2 id="t-share"></h2><div class="sub" id="s-share"></div><div class="chart" id="c-share"></div></div>
       <div class="card"><h2 id="t-years"></h2><div class="sub">月ごとの合計を、年ごとの線で比べる（「年ごとのみ含める」の明細は入らない）</div><div class="chart" id="c-years"></div></div>
       <div class="card"><h2>収支</h2><div class="sub" id="s-balance"></div><div class="chart" id="c-balance"></div></div>
-      <div class="card wide"><h2 id="t-table"></h2><div class="sub">構成比のグラフと同じ内容を、表で示す</div><table id="table"></table></div>
     </div>
     <p class="note" id="note"></p>
   </section>
@@ -293,16 +291,6 @@ function drawShare() {
     hovertemplate: "%{label}<br>%{value:,.0f}円（%{percent}）<extra></extra>",
   };
   Plotly.react("c-share", [trace], baseLayout({ margin: { l: 24, r: 24, t: 24, b: 24 }, legend: { orientation: "v", font: { color: css("--text-secondary") } } }), CONFIG);
-  drawTable(def, by, names, total);
-}
-function drawTable(def, by, names, total) {
-  const head = state.category ? "ジャンル" : "カテゴリ";
-  document.getElementById("t-table").textContent = `${MODE_NAME[state.mode]}の内訳（${state.period}）`;
-  const rows = names.map((n) => `<tr><td><span class="swatch" style="background:${def.color(n)}"></span>${esc(n)}</td>`
-    + `<td class="num">${yen(by[n])}</td><td class="num">${total ? ((by[n] / total) * 100).toFixed(1) : "0.0"}%</td></tr>`).join("");
-  document.getElementById("table").innerHTML =
-    `<thead><tr><th>${head}</th><th class="num">金額</th><th class="num">割合</th></tr></thead><tbody>${rows}</tbody>`
-    + `<tfoot><tr><th>合計</th><th class="num">${yen(total)}</th><th class="num">100%</th></tr></tfoot>`;
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
