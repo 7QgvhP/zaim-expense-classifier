@@ -26,6 +26,7 @@ from typing import Any
 
 from zaim_tool import __version__
 from zaim_tool.classify import UNSORTED_PARAMS, UNSORTED_SQL
+from zaim_tool.config import ROOT_DIR
 
 TEMPLATE_PATH = Path(__file__).with_name("report_template.html")
 # 集計の設定（calc_flag）の値
@@ -33,6 +34,22 @@ CALC_NEVER = 0
 CALC_YEAR_ONLY = 3
 MODES = ("payment", "income")
 UNKNOWN = "（不明）"
+# 支出のカテゴリとジャンルの並び（Notion の「DB_Zaim支出カテゴリ」の ID の順。利用者が 2026-12-19 に決めた）
+ORDER_PATH = ROOT_DIR / "rules" / "order.yaml"
+
+
+def load_order(path: Path = ORDER_PATH) -> list[tuple[str, str]]:
+    """並びのファイルから、支出の (カテゴリ, ジャンル) を ID の順（数として小さい順）に返す。ファイルが無ければ空。"""
+    if not path.exists():
+        return []
+    import yaml
+
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    entries = []
+    for e in data.get("payment") or []:
+        number = tuple(int(x) for x in str(e["id"]).split("-"))
+        entries.append((number, str(e["category"]), str(e["genre"])))
+    return [(c, g) for _, c, g in sorted(entries)]
 
 
 def _genre_table(conn: sqlite3.Connection) -> dict[int, tuple[str, str]]:
@@ -80,23 +97,39 @@ def build_rows(conn: sqlite3.Connection, start: str) -> tuple[list[list[Any]], d
     return rows, excluded
 
 
-def category_order(conn: sqlite3.Connection, rows: list[list[Any]]) -> dict[str, list[str]]:
-    """種別ごとのカテゴリの並び（Zaim の ID の順で固定。色はこの順で割り当てる）。"""
-    order: dict[str, list[str]] = {}
+def category_order(conn: sqlite3.Connection, rows: list[list[Any]],
+                   order: list[tuple[str, str]] = ()) -> dict[str, list[str]]:
+    """種別ごとのカテゴリの並び（色はこの順で割り当てる）。
+    支出は、並びのファイル（order）の順。ファイルに無いカテゴリと収入は、その後ろに Zaim の ID の順。"""
+    rank: dict[str, int] = {}
+    for i, (category, _) in enumerate(order):
+        rank.setdefault(category, i)
+    result: dict[str, list[str]] = {}
     for mode in MODES:
         names = [r["name"] for r in conn.execute("SELECT name FROM categories WHERE mode = ? ORDER BY id", (mode,))]
         extra = sorted({r[2] for r in rows if r[1] == mode} - set(names))
-        order[mode] = [n for n in names if any(r[1] == mode and r[2] == n for r in rows)] + extra
-    return order
+        used = [n for n in names if any(r[1] == mode and r[2] == n for r in rows)] + extra
+        if mode == "payment":  # sorted は同じ順位なら元の順（ID の順）を保つ
+            used = sorted(used, key=lambda n: (0, rank[n]) if n in rank else (1, 0))
+        result[mode] = used
+    return result
 
 
-def genre_order(conn: sqlite3.Connection, rows: list[list[Any]]) -> dict[str, list[str]]:
-    """カテゴリごとのジャンルの並び（Zaim の ID の順で固定）。"""
+def genre_order(conn: sqlite3.Connection, rows: list[list[Any]],
+                order: list[tuple[str, str]] = ()) -> dict[str, list[str]]:
+    """カテゴリごとのジャンルの並び。支出は、並びのファイル（order）の順。
+    ファイルに無いジャンルと収入は、その後ろに Zaim の ID の順。"""
+    rank = {pair: i for i, pair in enumerate(order)}
     ids = {r["label"]: r["id"] for r in conn.execute("SELECT id, label FROM genres ORDER BY id DESC")}
     by_cat: dict[str, set[str]] = defaultdict(set)
     for r in rows:
         by_cat[f"{r[1]}|{r[2]}"].add(r[3])
-    return {k: sorted(v, key=lambda g: (ids.get(g, 10**12), g)) for k, v in by_cat.items()}
+
+    def key(mode: str, category: str, genre: str) -> tuple:
+        listed = rank.get((category, genre)) if mode == "payment" else None
+        return (0, listed, "") if listed is not None else (1, ids.get(genre, 10**12), genre)
+
+    return {k: sorted(v, key=lambda g: key(*k.split("|", 1), g)) for k, v in by_cat.items()}
 
 
 def _genre_text(genres: dict[int, tuple[str, str]], genre_id: int | None, fallback: tuple[Any, Any] = (None, None)) -> str:
@@ -151,8 +184,11 @@ def build_log(conn: sqlite3.Connection) -> dict[str, Any]:
     return {"runs": runs, "changes": changes, "pending": pending}
 
 
-def build_payload(conn: sqlite3.Connection, start: str) -> dict[str, Any]:
-    """HTML に埋め込むデータを作る。"""
+def build_payload(conn: sqlite3.Connection, start: str,
+                  order: list[tuple[str, str]] | None = None) -> dict[str, Any]:
+    """HTML に埋め込むデータを作る。order を省くと、並びのファイル（rules/order.yaml）を読む。"""
+    if order is None:
+        order = load_order()
     rows, excluded = build_rows(conn, start)
     months = sorted({r[0] for r in rows})
     last_sync = conn.execute("SELECT MAX(finished_at) FROM runs WHERE kind = 'sync' AND status = 'ok'").fetchone()[0]
@@ -161,8 +197,8 @@ def build_payload(conn: sqlite3.Connection, start: str) -> dict[str, Any]:
         "generated_at": datetime.now().isoformat(timespec="minutes"),
         "last_sync": last_sync,
         "months": months,
-        "categories": category_order(conn, rows),
-        "genres": genre_order(conn, rows),
+        "categories": category_order(conn, rows, order),
+        "genres": genre_order(conn, rows, order),
         "rows": rows,
         "excluded": excluded,
         "log": build_log(conn),

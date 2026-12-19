@@ -47,7 +47,7 @@ flowchart LR
 | `zaim_tool/ai_judge.py` | Claude での判定（プロンプト・答えの形・費用） |
 | `zaim_tool/csv_inspect.py`、`html_mask.py`、`structure.py` | 検証用の部品（CSV の集計、画面の HTML の伏せ字、通信の中身から項目名と型だけを取り出す処理） |
 | `tools/` | フェーズ0の検証スクリプトと、CSV との照合 |
-| `rules/` | 分類のルールと方針 |
+| `rules/` | 分類のルールと方針、レポートでのカテゴリ・ジャンルの並び（`order.yaml`） |
 | `tests/` | unittest によるテスト |
 
 ## Zaim とのやり取り

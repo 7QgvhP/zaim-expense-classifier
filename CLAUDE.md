@@ -8,7 +8,7 @@ Zaim の入出金データを取得して分析用の HTML を作り、支出を
 ## 技術スタックと主要ディレクトリ
 - Python 3.12、仮想環境は `.venv`（venv ＋ `requirements.txt`）。Playwright、plotly、PyYAML、anthropic、python-dotenv。
 - `zaim_tool/`: 本体のパッケージ（`cli.py` コマンドの入口、`sync.py` 同期、`report.py` レポート、`classify.py` 分類、`apply.py` 書き込みと取り消し、`ai_judge.py` Claude での判定、`refresh.py` 連携サービスのデータの更新、`app.py`・`app_page.html` ブラウザで開くアプリ、`jobs.py` アプリからのコマンドの起動、`rules.py` ルール、`db.py` DB、`zaim_web.py` Zaim の画面のデータの読み取り、`browser.py` ログイン）
-- `rules/`: 分類のルール（`rules.yaml`）と方針（`guidelines.md`）。お店の名前が入るが Git に入れる（リポジトリは非公開）。下書き（`rules.draft.yaml`）は入れない。
+- `rules/`: 分類のルール（`rules.yaml`）と方針（`guidelines.md`）、レポートでのカテゴリ・ジャンルの並び（`order.yaml`。Notion の「DB_Zaim支出カテゴリ」の ID の順）。お店の名前が入るが Git に入れる（リポジトリは非公開）。下書き（`rules.draft.yaml`）は入れない。
 - `tools/`: フェーズ0の検証スクリプトと、CSV との照合（`python -m tools.<名前>`）
 - `tests/`: 標準の unittest によるテスト
 - 詳細は [docs/architecture.md](docs/architecture.md)

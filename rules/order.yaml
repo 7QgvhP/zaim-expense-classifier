@@ -1,0 +1,47 @@
+# レポートでの、支出のカテゴリとジャンルの並び。
+# Notion の「DB_Zaim支出カテゴリ」の ID（カテゴリの番号-ジャンルの番号）の順に並べる。
+# 番号は、数として小さい順（1-2 は 1-99 より前、99-1 は 7-99 より後）。
+# ここに無いカテゴリは、ここにあるカテゴリの後ろに、Zaim の ID の順で並ぶ。
+# ここに無いジャンルは、そのカテゴリの中で、ここにあるジャンルの後ろに、Zaim の ID の順で並ぶ。
+# 収入のカテゴリは、ここでは並べない（Zaim の ID の順）。
+payment:
+  - {id: 1-1, category: 生活, genre: 食料品・消耗品}
+  - {id: 1-2, category: 生活, genre: 日用品}
+  - {id: 1-99, category: 生活, genre: その他}
+  - {id: 2-1, category: 被服, genre: 衣服}
+  - {id: 2-2, category: 被服, genre: 装飾品}
+  - {id: 2-99, category: 被服, genre: その他}
+  - {id: 3-1, category: 住宅, genre: 家具}
+  - {id: 3-2, category: 住宅, genre: 白物家電}
+  - {id: 3-3, category: 住宅, genre: 黒物家電}
+  - {id: 3-4, category: 住宅, genre: インテリア}
+  - {id: 3-99, category: 住宅, genre: その他}
+  - {id: 4-1, category: 娯楽, genre: スポーツ・アウトドア}
+  - {id: 4-2, category: 娯楽, genre: ゲーム}
+  - {id: 4-3, category: 娯楽, genre: 音楽}
+  - {id: 4-4, category: 娯楽, genre: 動画}
+  - {id: 4-5, category: 娯楽, genre: 本}
+  - {id: 4-6, category: 娯楽, genre: 自己投資}
+  - {id: 4-7, category: 娯楽, genre: 交際}
+  - {id: 4-8, category: 娯楽, genre: 成人向けコンテンツ}
+  - {id: 4-99, category: 娯楽, genre: その他}
+  - {id: 5-1, category: 交通, genre: 鉄道}
+  - {id: 5-2, category: 交通, genre: バス}
+  - {id: 5-99, category: 交通, genre: その他}
+  - {id: 6-1, category: 生活インフラ, genre: 家賃}
+  - {id: 6-2, category: 生活インフラ, genre: 電気}
+  - {id: 6-3, category: 生活インフラ, genre: ガス}
+  - {id: 6-4, category: 生活インフラ, genre: 水道}
+  - {id: 6-5, category: 生活インフラ, genre: 通信}
+  - {id: 6-6, category: 生活インフラ, genre: インターネット}
+  - {id: 6-99, category: 生活インフラ, genre: その他}
+  - {id: 7-1, category: 投資, genre: 積立NISA}
+  - {id: 7-99, category: 投資, genre: その他}
+  - {id: 99-1, category: その他, genre: 仕事}
+  - {id: 99-2, category: その他, genre: 電子マネーへのチャージ}
+  - {id: 99-3, category: その他, genre: 振替}
+  - {id: 99-4, category: その他, genre: 引落}
+  - {id: 99-5, category: その他, genre: 引出}
+  - {id: 99-6, category: その他, genre: 割引・ポイント利用}
+  - {id: 99-7, category: その他, genre: ふるさと納税}
+  - {id: 99-99, category: その他, genre: その他}
