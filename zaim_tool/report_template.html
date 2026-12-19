@@ -50,7 +50,7 @@
     font: inherit; border-bottom: 2px solid transparent;
   }
   nav.tabs button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
-  main { padding: 16px 24px 32px; max-width: 1280px; }
+  main { padding: 16px 24px 32px; }
   .filters { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-bottom: 16px; }
   .filters label { color: var(--text-secondary); font-size: 12px; margin-right: 6px; }
   .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
@@ -63,11 +63,14 @@
     font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
     background: var(--surface-1); color: var(--text-primary);
   }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px; }
+  /* 推移のグラフを横幅いっぱいに大きく出し、ほかの3つはその下に横一列に並べる */
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .grid .wide { grid-column: 1 / -1; }
   .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px 8px; min-width: 0; }
   .card h2 { margin: 0; font-size: 15px; }
   .card .sub { color: var(--text-muted); font-size: 12px; margin: 2px 0 4px; }
   .chart { width: 100%; height: 360px; }
+  .chart.main-chart { height: 520px; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { padding: 6px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
   td.num, th.num { text-align: right; }
@@ -87,10 +90,13 @@
   .muted { color: var(--text-muted); }
   .empty { color: var(--text-muted); padding: 12px 0; }
   .placeholder { padding: 40px; text-align: center; color: var(--text-secondary); }
+  @media (max-width: 1000px) {
+    .grid { grid-template-columns: 1fr; }  /* 狭い画面では、3つを縦に並べる */
+  }
   @media (max-width: 600px) {
     header, main { padding-left: 16px; padding-right: 16px; }
     nav.tabs { padding: 0 16px; }
-    .grid { grid-template-columns: 1fr; }
+    .chart.main-chart { height: 400px; }
   }
 </style>
 </head>
@@ -116,11 +122,11 @@
       <div><label for="period">構成比・表の期間</label><select id="period"></select></div>
     </div>
     <div class="grid">
-      <div class="card"><h2 id="t-trend"></h2><div class="sub" id="s-trend"></div><div class="chart" id="c-trend"></div></div>
+      <div class="card wide"><h2 id="t-trend"></h2><div class="sub" id="s-trend"></div><div class="chart main-chart" id="c-trend"></div></div>
       <div class="card"><h2 id="t-share"></h2><div class="sub" id="s-share"></div><div class="chart" id="c-share"></div></div>
       <div class="card"><h2 id="t-years"></h2><div class="sub">月ごとの合計を、年ごとの線で比べる（「年ごとのみ含める」の明細は入らない）</div><div class="chart" id="c-years"></div></div>
       <div class="card"><h2>収支</h2><div class="sub" id="s-balance"></div><div class="chart" id="c-balance"></div></div>
-      <div class="card" style="grid-column: 1 / -1"><h2 id="t-table"></h2><div class="sub">構成比のグラフと同じ内容を、表で示す</div><table id="table"></table></div>
+      <div class="card wide"><h2 id="t-table"></h2><div class="sub">構成比のグラフと同じ内容を、表で示す</div><table id="table"></table></div>
     </div>
     <p class="note" id="note"></p>
   </section>
