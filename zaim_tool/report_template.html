@@ -245,6 +245,8 @@ function drawTrend() {
   document.getElementById("s-trend").textContent = state.unit === "year" ? "年ごとの合計" : "月ごとの合計";
   document.getElementById("trend-back").hidden = !state.category;
   const layout = baseLayout({ barmode: "stack", bargap: 0.35 });
+  // 積み上げ棒の凡例は、何もしないと逆順（上に積んだものが左）になる。並びの順（生活が左）にする
+  layout.legend.traceorder = "normal";
   Object.assign(layout.xaxis, periodTicks(ps));
   Plotly.react("c-trend", traces, layout, CONFIG);
   const gd = document.getElementById("c-trend");
