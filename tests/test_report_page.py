@@ -95,7 +95,6 @@ class ReportPageTest(unittest.TestCase):
                 self.assertEqual(sorted(names()), ["外食", "食料品"])
                 self.assertEqual(page.text_content("#t-trend"), "支出の推移")  # 見出しは変えない
                 self.assertIn("「食費」のジャンル別", page.text_content("#s-trend"))
-                self.assertIn("「食費」のジャンル別", page.text_content("#t-share"))  # ほかのグラフも切り替わる
                 # ジャンル別のときは、凡例で1つにしても、さらには掘り下げない
                 page.evaluate("""() => { const gd = document.getElementById('c-trend');
                     gd.data[1].visible = 'legendonly'; gd.handlers.plotly_restyle(); }""")
@@ -104,40 +103,6 @@ class ReportPageTest(unittest.TestCase):
                 self.assertEqual(page.input_value("#category"), "")
                 self.assertEqual(names(), ["食費", "交通"])
                 self.assertTrue(page.locator("#trend-back").is_hidden())
-            finally:
-                browser.close()
-        self.assertEqual(errors, [])
-
-    def test_構成比で1つのカテゴリだけにするとジャンル別に掘り下げる(self):
-        rows = [["2026-11", "payment", "食費", "食料品", "all", 3000], ["2026-11", "payment", "食費", "外食", "all", 2000],
-                ["2026-11", "payment", "交通", "電車", "all", 1000], ["2026-11", "payment", "娯楽", "本", "all", 500]]
-        payload = {**self.payload, "months": ["2026-11"], "rows": rows,
-                   "categories": {"payment": ["食費", "交通", "娯楽"], "income": []},
-                   "genres": {"payment|食費": ["食料品", "外食"], "payment|交通": ["電車"], "payment|娯楽": ["本"]}}
-        errors: list[str] = []
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            try:
-                page = browser.new_page()
-                page.on("pageerror", lambda e: errors.append(str(e)))
-                page.set_content(render_html(payload, plotly_js=FAKE_PLOTLY))
-                labels = lambda: page.evaluate("document.getElementById('c-share').data[0].labels")
-                hide = lambda names: page.evaluate("""(names) => {
-                    document.getElementById('c-share').handlers.plotly_relayout({ hiddenlabels: names }); }""", names)
-                self.assertEqual(labels(), ["食費", "交通", "娯楽"])
-                self.assertTrue(page.locator("#share-back").is_hidden())
-                hide(["交通"])  # まだ2つ残っているので、掘り下げない
-                self.assertEqual(page.input_value("#category"), "")
-                hide(["交通", "娯楽"])  # 「食費」だけになった
-                self.assertEqual(page.input_value("#category"), "食費")
-                self.assertEqual(labels(), ["食料品", "外食"])
-                self.assertIn("「食費」のジャンル別", page.text_content("#s-trend"))  # 推移も切り替わる
-                self.assertEqual(page.text_content("#t-trend"), "支出の推移")
-                hide(["外食"])  # ジャンル別のときは、さらには掘り下げない
-                self.assertEqual(page.input_value("#category"), "食費")
-                page.click("#share-back")
-                self.assertEqual(page.input_value("#category"), "")
-                self.assertEqual(labels(), ["食費", "交通", "娯楽"])
             finally:
                 browser.close()
         self.assertEqual(errors, [])
