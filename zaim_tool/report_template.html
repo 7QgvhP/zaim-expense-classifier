@@ -128,7 +128,7 @@
     </div>
     <div class="grid">
       <div class="card wide"><div class="card-head"><h2 id="t-trend"></h2><button class="back" type="button" id="trend-back" hidden>← カテゴリ別に戻る</button></div><div class="sub" id="s-trend"></div><div class="chart main-chart" id="c-trend"></div></div>
-      <div class="card"><h2 id="t-share"></h2><div class="sub" id="s-share"></div><div class="chart" id="c-share"></div></div>
+      <div class="card"><div class="card-head"><h2 id="t-share"></h2><button class="back" type="button" id="share-back" hidden>← カテゴリ別に戻る</button></div><div class="sub" id="s-share"></div><div class="chart" id="c-share"></div></div>
       <div class="card"><h2 id="t-years"></h2><div class="sub">月ごとの合計を、年ごとの線で比べる（「年ごとのみ含める」の明細は入らない）</div><div class="chart" id="c-years"></div></div>
       <div class="card"><h2>収支</h2><div class="sub" id="s-balance"></div><div class="chart" id="c-balance"></div></div>
     </div>
@@ -300,6 +300,7 @@ function drawShare() {
   const label = state.category ? `「${state.category}」のジャンル別` : "カテゴリ別";
   document.getElementById("t-share").textContent = `${MODE_NAME[state.mode]}の${label}の構成比`;
   document.getElementById("s-share").textContent = `${state.period}（合計 ${yen(total)}）`;
+  document.getElementById("share-back").hidden = !state.category;
   const trace = {
     type: "pie", hole: 0.55, sort: false, direction: "clockwise",
     labels: names, values: names.map((n) => by[n]),
@@ -309,7 +310,23 @@ function drawShare() {
     hovertemplate: "%{label}<br>%{value:,.0f}円（%{percent}）<extra></extra>",
   };
   Plotly.react("c-share", [trace], baseLayout({ margin: { l: 24, r: 24, t: 24, b: 24 }, legend: { orientation: "v", font: { color: css("--text-secondary") } } }), CONFIG);
+  const gd = document.getElementById("c-share");
+  if (gd.on && !gd.dataset.hooked) {  // 凡例の操作を見張る（1回だけ登録する）
+    gd.on("plotly_relayout", onShareRelayout);
+    gd.dataset.hooked = "1";
+  }
 }
+// 構成比で、凡例の操作（ダブルクリックで1つだけにする、クリックで隠していく）により、表示中のカテゴリが
+// 1つだけになったら、推移と同じように、そのカテゴリのジャンル別に掘り下げる。
+// ドーナツの凡例で隠したものは、レイアウトの hiddenlabels で知らされる
+function onShareRelayout(update) {
+  if (state.category || !update || !("hiddenlabels" in update)) return;
+  const labels = ((document.getElementById("c-share").data || [])[0] || {}).labels || [];
+  const hidden = new Set(update.hiddenlabels || []);
+  const shown = labels.filter((l) => !hidden.has(l));
+  if (labels.length >= 2 && shown.length === 1) selectCategory(shown[0]);
+}
+document.getElementById("share-back").addEventListener("click", () => selectCategory(""));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ---- 3. 年ごとの比較（月別の線） ----
