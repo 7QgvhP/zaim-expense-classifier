@@ -28,6 +28,14 @@ LOG = {
 }
 
 
+# 凡例の操作を真似るため、グラフの部品の代わりに、受け取ったデータ・レイアウトと見張りの登録を覚えるものを使う
+FAKE_PLOTLY = """window.Plotly = {
+    react(id, data, layout) {
+        const gd = document.getElementById(id); gd.data = data; gd.layout = layout;
+        if (!gd.on) { gd.handlers = {}; gd.on = (ev, f) => { gd.handlers[ev] = f; }; } },
+    relayout(gd, update) { Object.assign(gd.layout, update); } };"""
+
+
 class ReportPageTest(unittest.TestCase):
     def setUp(self):
         with tempfile.TemporaryDirectory() as d:
@@ -65,9 +73,6 @@ class ReportPageTest(unittest.TestCase):
 
     def test_推移で1つのカテゴリだけにするとジャンル別に掘り下げる(self):
         # 凡例の操作を真似るため、グラフの部品の代わりに、受け取ったデータと見張りの登録を覚えるものを使う
-        fake = """window.Plotly = { react(id, data) {
-            const gd = document.getElementById(id); gd.data = data;
-            if (!gd.on) { gd.handlers = {}; gd.on = (ev, f) => { gd.handlers[ev] = f; }; } } };"""
         rows = [["2026-11", "payment", "食費", "食料品", "all", 3000], ["2026-11", "payment", "食費", "外食", "all", 2000],
                 ["2026-11", "payment", "交通", "電車", "all", 1000]]
         payload = {**self.payload, "months": ["2026-11"], "rows": rows,
@@ -79,7 +84,7 @@ class ReportPageTest(unittest.TestCase):
             try:
                 page = browser.new_page()
                 page.on("pageerror", lambda e: errors.append(str(e)))
-                page.set_content(render_html(payload, plotly_js=fake))
+                page.set_content(render_html(payload, plotly_js=FAKE_PLOTLY))
                 names = lambda: page.evaluate("document.getElementById('c-trend').data.map(t => t.name)")
                 self.assertEqual(names(), ["食費", "交通"])
                 self.assertTrue(page.locator("#trend-back").is_hidden())
@@ -98,6 +103,34 @@ class ReportPageTest(unittest.TestCase):
                 self.assertEqual(page.input_value("#category"), "")
                 self.assertEqual(names(), ["食費", "交通"])
                 self.assertTrue(page.locator("#trend-back").is_hidden())
+            finally:
+                browser.close()
+        self.assertEqual(errors, [])
+
+    def test_推移に今月を除いた平均を点線で出す(self):
+        rows = [["2026-10", "payment", "食費", "食料品", "all", 3000], ["2026-10", "payment", "交通", "電車", "all", 1000],
+                ["2026-11", "payment", "食費", "食料品", "all", 5000],
+                ["2026-12", "payment", "食費", "食料品", "all", 100]]  # 今月（途中）は平均に含めない
+        payload = {**self.payload, "generated_at": "2026-12-20T09:00", "months": ["2026-10", "2026-11", "2026-12"],
+                   "rows": rows, "categories": {"payment": ["食費", "交通"], "income": []},
+                   "genres": {"payment|食費": ["食料品"], "payment|交通": ["電車"]}}
+        errors: list[str] = []
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.set_content(render_html(payload, plotly_js=FAKE_PLOTLY))
+                mark = lambda: page.evaluate("document.getElementById('c-trend').layout.shapes.map(s => s.y0)")
+                self.assertEqual(mark(), [4500])  # (3000+1000+5000) / 2か月
+                # 凡例で「交通」を隠すと、表示中の「食費」だけで計算し直す
+                page.evaluate("""() => { const gd = document.getElementById('c-trend');
+                    gd.data[1].visible = 'legendonly'; gd.handlers.plotly_restyle(); }""")
+                self.assertEqual(page.input_value("#category"), "食費")  # 1つになったので掘り下げる
+                self.assertEqual(mark(), [4000])
+                # 単位を「年」にすると、今年しかないので平均を出さない
+                page.click('#unit-seg button[data-value="year"]')
+                self.assertEqual(mark(), [])
             finally:
                 browser.close()
         self.assertEqual(errors, [])

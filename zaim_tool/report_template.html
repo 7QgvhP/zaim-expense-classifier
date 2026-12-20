@@ -245,6 +245,7 @@ function drawTrend() {
   const layout = baseLayout({ barmode: "stack", bargap: 0.35 });
   // 積み上げ棒の凡例は、何もしないと逆順（上に積んだものが左）になる。並びの順（生活が左）にする
   layout.legend.traceorder = "normal";
+  Object.assign(layout, averageMarks(traces));
   Object.assign(layout.xaxis, periodTicks(ps));
   Plotly.react("c-trend", traces, layout, CONFIG);
   const gd = document.getElementById("c-trend");
@@ -255,12 +256,29 @@ function drawTrend() {
 }
 // カテゴリ別の推移で、凡例の操作により表示中のカテゴリが1つだけになったら、
 // そのカテゴリのジャンル別に掘り下げる（上の「カテゴリ」で選んだのと同じ。ほかのグラフも切り替わる）
-function onTrendRestyle() {
-  if (state.category) return;
-  const traces = document.getElementById("c-trend").data || [];
+// 推移のグラフの平均の点線。表示中の棒（凡例で隠したものを除く）の合計を、期間の数で割る。
+// 今月（単位が「年」なら今年）は途中で金額が小さいので、平均に含めない。今月は、レポートを作った日で決める
+function averageMarks(traces) {
+  const current = periodOf(DATA.generated_at.slice(0, 7));
   const shown = traces.filter((t) => t.visible !== false && t.visible !== "legendonly");
-  if (traces.length < 2 || shown.length !== 1) return;
-  selectCategory(shown[0].name);
+  const ps = periods().filter((p) => p < current);
+  if (!shown.length || !ps.length) return { shapes: [] };
+  const total = ps.reduce((sum, p) => sum + shown.reduce((s, t) => s + (t.y[t.x.indexOf(p)] || 0), 0), 0);
+  const avg = total / ps.length;
+  return {
+    shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: avg, y1: avg,
+      line: { color: css("--text-secondary"), width: 1.5, dash: "dot" }, layer: "above" }],
+  };
+}
+function onTrendRestyle() {
+  const gd = document.getElementById("c-trend");
+  const traces = gd.data || [];
+  const shown = traces.filter((t) => t.visible !== false && t.visible !== "legendonly");
+  if (!state.category && traces.length >= 2 && shown.length === 1) {
+    selectCategory(shown[0].name);
+    return;
+  }
+  Plotly.relayout(gd, averageMarks(traces));  // 凡例で隠したものを除いて、平均を計算し直す
 }
 function selectCategory(name) {
   state.category = name;
