@@ -238,9 +238,10 @@ function drawTrend() {
       hovertemplate: `%{x}<br>${name}: %{y:,.0f}円<extra></extra>`,
     };
   }).filter((t) => t.y.some((v) => v));
-  const target = state.category ? `「${state.category}」のジャンル別` : "カテゴリ別";
-  document.getElementById("t-trend").textContent = `${MODE_NAME[state.mode]}の${target}の推移`;
-  document.getElementById("s-trend").textContent = state.unit === "year" ? "年ごとの合計" : "月ごとの合計";
+  // 見出しは、カテゴリを選んだり凡例を操作したりしても変えない（種別だけで決める）。掘り下げているときは、下の説明に書く
+  document.getElementById("t-trend").textContent = `${MODE_NAME[state.mode]}の推移`;
+  document.getElementById("s-trend").textContent = (state.unit === "year" ? "年ごとの合計" : "月ごとの合計")
+    + (state.category ? `（「${state.category}」のジャンル別）` : "");
   document.getElementById("trend-back").hidden = !state.category;
   const layout = baseLayout({ barmode: "stack", bargap: 0.35 });
   // 積み上げ棒の凡例は、何もしないと逆順（上に積んだものが左）になる。並びの順（生活が左）にする

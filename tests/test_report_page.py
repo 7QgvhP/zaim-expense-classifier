@@ -93,7 +93,8 @@ class ReportPageTest(unittest.TestCase):
                     gd.data[1].visible = 'legendonly'; gd.handlers.plotly_restyle(); }""")
                 self.assertEqual(page.input_value("#category"), "食費")
                 self.assertEqual(sorted(names()), ["外食", "食料品"])
-                self.assertIn("「食費」のジャンル別", page.text_content("#t-trend"))
+                self.assertEqual(page.text_content("#t-trend"), "支出の推移")  # 見出しは変えない
+                self.assertIn("「食費」のジャンル別", page.text_content("#s-trend"))
                 self.assertIn("「食費」のジャンル別", page.text_content("#t-share"))  # ほかのグラフも切り替わる
                 # ジャンル別のときは、凡例で1つにしても、さらには掘り下げない
                 page.evaluate("""() => { const gd = document.getElementById('c-trend');
@@ -130,7 +131,8 @@ class ReportPageTest(unittest.TestCase):
                 hide(["交通", "娯楽"])  # 「食費」だけになった
                 self.assertEqual(page.input_value("#category"), "食費")
                 self.assertEqual(labels(), ["食料品", "外食"])
-                self.assertIn("「食費」のジャンル別", page.text_content("#t-trend"))  # 推移も切り替わる
+                self.assertIn("「食費」のジャンル別", page.text_content("#s-trend"))  # 推移も切り替わる
+                self.assertEqual(page.text_content("#t-trend"), "支出の推移")
                 hide(["外食"])  # ジャンル別のときは、さらには掘り下げない
                 self.assertEqual(page.input_value("#category"), "食費")
                 page.click("#share-back")
