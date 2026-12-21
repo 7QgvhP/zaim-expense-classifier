@@ -61,7 +61,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(payload["categories"]["payment"], ["食費", "日用雑貨"])  # 並びの指定が無ければ Zaim の ID の順
         self.assertEqual(payload["categories"]["income"], ["給与"])
         self.assertEqual(payload["genres"]["payment|食費"], ["食料品"])
-        self.assertIsNotNone(payload["last_sync"])
+        self.assertNotIn("last_sync", payload)  # 作成日時などの行は出さない（平均の計算に使う作成日時だけ埋め込む）
         # 分類していなければ、明細1件ごとのデータ（お店など）は埋め込まない
         self.assertNotIn("スーパー", json.dumps(payload, ensure_ascii=False))
         self.assertEqual(payload["log"], {"runs": [], "changes": [], "pending": []})

@@ -24,7 +24,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from zaim_tool import __version__
 from zaim_tool.classify import UNSORTED_PARAMS, UNSORTED_SQL
 from zaim_tool.config import ROOT_DIR
 
@@ -191,11 +190,8 @@ def build_payload(conn: sqlite3.Connection, start: str,
         order = load_order()
     rows, excluded = build_rows(conn, start)
     months = sorted({r[0] for r in rows})
-    last_sync = conn.execute("SELECT MAX(finished_at) FROM runs WHERE kind = 'sync' AND status = 'ok'").fetchone()[0]
     return {
-        "version": __version__,
         "generated_at": datetime.now().isoformat(timespec="minutes"),
-        "last_sync": last_sync,
         "months": months,
         "categories": category_order(conn, rows, order),
         "genres": genre_order(conn, rows, order),

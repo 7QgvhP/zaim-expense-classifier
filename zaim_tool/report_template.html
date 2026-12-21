@@ -41,10 +41,7 @@
     margin: 0; background: var(--surface-0); color: var(--text-primary);
     font-family: "Yu Gothic UI", "Meiryo", system-ui, sans-serif; font-size: 14px; line-height: 1.5;
   }
-  header { padding: 20px 24px 8px; }
-  h1 { margin: 0; font-size: 20px; }
-  .meta { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
-  nav.tabs { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--border); }
+  nav.tabs { display: flex; gap: 4px; padding: 8px 24px 0; border-bottom: 1px solid var(--border); }
   nav.tabs button {
     border: 0; background: none; color: var(--text-secondary); padding: 10px 14px; cursor: pointer;
     font: inherit; border-bottom: 2px solid transparent;
@@ -92,17 +89,13 @@
   .empty { color: var(--text-muted); padding: 12px 0; }
   .placeholder { padding: 40px; text-align: center; color: var(--text-secondary); }
   @media (max-width: 600px) {
-    header, main { padding-left: 16px; padding-right: 16px; }
-    nav.tabs { padding: 0 16px; }
+    main { padding-left: 16px; padding-right: 16px; }
+    nav.tabs { padding: 8px 16px 0; }
     .chart { height: 400px; }
   }
 </style>
 </head>
 <body>
-<header>
-  <h1>家計レポート</h1>
-  <div class="meta" id="meta"></div>
-</header>
 <nav class="tabs" role="tablist">
   <button role="tab" aria-selected="true" data-tab="analysis">支出・収入</button>
   <button role="tab" aria-selected="false" data-tab="log">分類ログ</button>
@@ -361,8 +354,6 @@ function setupLog() {
 }
 setupLog();
 
-document.getElementById("meta").textContent =
-  `作成: ${DATA.generated_at.replace("T", " ")}　最後の同期: ${(DATA.last_sync || "なし").replace("T", " ")}　ツールの版: ${DATA.version}`;
 document.getElementById("note").textContent =
   `集計から除いたもの: 振替 ${DATA.excluded.transfer} 件、Zaim の「集計の設定」が「常に含めない」の明細 ${DATA.excluded.calc_never} 件。`
   + "「年ごとのみ含める」の明細は、単位が「年」のときだけ集計に入る。品目が複数ある明細は、品目ごとのジャンルで集計する。";
